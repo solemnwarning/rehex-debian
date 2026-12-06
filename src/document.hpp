@@ -33,8 +33,9 @@
 #include "ByteRangeSet.hpp"
 #include "ByteRangeTree.hpp"
 #include "CharacterEncoder.hpp"
+#include "FileName.hpp"
+#include "FileWriter.hpp"
 #include "HighlightColourMap.hpp"
-#include "MacFileName.hpp"
 #include "util.hpp"
 
 namespace REHex {
@@ -50,6 +51,8 @@ namespace REHex {
 	wxDECLARE_EVENT(EV_MAPPINGS_CHANGED,    wxCommandEvent);
 	
 	wxDECLARE_EVENT(EVENT_RECURSION_FIXUP, wxCommandEvent);
+	
+	class DataAnalyser;
 	
 	/**
 	 * @brief Data and metadata of an open file.
@@ -138,14 +141,9 @@ namespace REHex {
 			/**
 			 * @brief Create a Document for an existing file on disk.
 			*/
-			Document(const std::string &filename);
-			
-			#ifdef __APPLE__
-			/**
-			 * @brief Create a Document for an existing file on disk.
-			*/
-			Document(MacFileName &&filename);
-			#endif
+			Document(const FileName &filename);
+
+			Document(std::unique_ptr<Buffer> &&buffer);
 			
 			~Document();
 			
@@ -162,7 +160,7 @@ namespace REHex {
 			/**
 			 * @brief Save the file to a new path.
 			*/
-			void save(const std::string &filename);
+			void save(const FileName &filename);
 			
 			/**
 			 * @brief Get the user-visible title of the document.
@@ -180,7 +178,7 @@ namespace REHex {
 			/**
 			 * @brief Get the filename of the document, or an empty string if there is no backing file.
 			*/
-			std::string get_filename();
+			FileName get_filename() const;
 			
 			/**
 			 * @brief Check if the document has any pending changes to be saved.
@@ -327,6 +325,16 @@ namespace REHex {
 			
 			const CharacterEncoder *get_text_encoder(BitOffset offset) const;
 			
+			/**
+			 * @brief Get the DataAnalyser instance covering a specific offset.
+			 *
+			 * Returns a borrowed pointer which will remain valid until an operation is carried out
+			 * on the Document which may destroy analysers (e.g. setting type or inserting data).
+			 *
+			 * Returns NULL if the type at the offset does not implement a DataAnalyser class.
+			*/
+			DataAnalyser *get_analyser(BitOffset offset) const;
+			
 			bool set_virt_mapping(off_t real_offset, off_t virt_offset, off_t length);
 			void clear_virt_mapping_r(off_t real_offset, off_t length);
 			void clear_virt_mapping_v(off_t virt_offset, off_t length);
@@ -379,6 +387,10 @@ namespace REHex {
 			
 			static std::string find_metadata(const std::string &filename);
 			
+			void serialise(FileWriter *file);
+
+			static std::unique_ptr<Document> deserialise(FileReader *file);
+			
 		#ifndef UNIT_TEST
 		private:
 		#endif
@@ -406,7 +418,6 @@ namespace REHex {
 				BitRangeTree<Comment> old_comments;
 				HighlightColourMap old_highlight_colours;
 				BitRangeMap<int> old_highlights;
-				BitRangeMap<TypeInfo> old_types;
 				
 				ByteRangeMap<off_t> old_real_to_virt_segs;
 				ByteRangeMap<off_t> old_virt_to_real_segs;
@@ -420,7 +431,6 @@ namespace REHex {
 					old_comments(doc->get_comments()),
 					old_highlight_colours(doc->get_highlight_colours()),
 					old_highlights(doc->get_highlights()),
-					old_types(doc->get_data_types()),
 					old_real_to_virt_segs(doc->get_real_to_virt_segs()),
 					old_virt_to_real_segs(doc->get_virt_to_real_segs()) {}
 			};
@@ -428,7 +438,6 @@ namespace REHex {
 			void transact_step(const TransOpFunc &op, const std::string &desc);
 			
 			Buffer *buffer;
-			std::string filename;
 			bool write_protect;
 			
 			void _forward_buffer_events();
@@ -528,6 +537,28 @@ namespace REHex {
 			void _raise_mappings_changed();
 			
 			void OnColourPaletteChanged(wxCommandEvent &event);
+			
+			BitRangeMap< std::unique_ptr<DataAnalyser> > m_analysers;
+			
+			/**
+			 * @brief Create any missing DataAnalyser objects.
+			*/
+			void create_analysers();
+			
+			/**
+			 * @brief Destroy any DataAnalyser objects intersecting a range of bytes.
+			*/
+			void destroy_analysers(BitOffset offset, BitOffset length);
+			
+			/**
+			 * @brief Pause all DataAnalyser objects intersecting a range of bytes.
+			*/
+			void pause_analysers(BitOffset offset, BitOffset length);
+			
+			/**
+			 * @brief Resume all DataAnalyser objects intersecting a range of bytes.
+			*/
+			void resume_analysers(BitOffset offset, BitOffset length);
 			
 		public:
 			/**

@@ -37,6 +37,7 @@
 #include "DataType.hpp"
 #include "Events.hpp"
 #include "Palette.hpp"
+#include "Range.hpp"
 #include "textentrydialog.hpp"
 #include "util.hpp"
 
@@ -76,8 +77,7 @@ REHex::Document::Document():
 	wxGetApp().Bind(PALETTE_CHANGED, &REHex::Document::OnColourPaletteChanged, this);
 }
 
-REHex::Document::Document(const std::string &filename):
-	filename(filename),
+REHex::Document::Document(const FileName &filename):
 	write_protect(false),
 	current_seq(0),
 	buffer_seq(0),
@@ -94,10 +94,9 @@ REHex::Document::Document(const std::string &filename):
 	data_seq.set_range   (0, buffer->length(), 0);
 	types.set_range      (0, buffer->length(), TypeInfo(""));
 	
-	size_t last_slash = filename.find_last_of("/\\");
-	title = (last_slash != std::string::npos ? filename.substr(last_slash + 1) : filename);
+	title = filename.GetFullName();
 	
-	std::string meta_filename = find_metadata(filename);
+	std::string meta_filename = find_metadata(filename.GetFullPath().ToStdString());
 	if(!(meta_filename.empty()))
 	{
 		_load_metadata(meta_filename);
@@ -108,9 +107,7 @@ REHex::Document::Document(const std::string &filename):
 	wxGetApp().Bind(PALETTE_CHANGED, &REHex::Document::OnColourPaletteChanged, this);
 }
 
-#ifdef __APPLE__
-REHex::Document::Document(MacFileName &&filename):
-	filename(filename.GetFileName().GetFullPath().ToStdString()),
+REHex::Document::Document(std::unique_ptr<Buffer> &&buffer):
 	write_protect(false),
 	current_seq(0),
 	buffer_seq(0),
@@ -122,15 +119,22 @@ REHex::Document::Document(MacFileName &&filename):
 	types_changed_buffer(this, EV_TYPES_CHANGED),
 	mappings_changed_buffer(this, EV_MAPPINGS_CHANGED)
 {
-	buffer = new Buffer(std::move(filename));
+	this->buffer = buffer.release();
 	
-	data_seq.set_range   (0, buffer->length(), 0);
-	types.set_range      (0, buffer->length(), TypeInfo(""));
+	data_seq.set_range   (0, this->buffer->length(), 0);
+	types.set_range      (0, this->buffer->length(), TypeInfo(""));
+
+	std::string filename = this->buffer->get_filename().GetFullPath().ToStdString();
+	if(filename.empty())
+	{
+		title  = "Untitled";
+	}
+	else{
+		size_t last_slash = filename.find_last_of("/\\");
+		title = (last_slash != std::string::npos ? filename.substr(last_slash + 1) : filename);
+	}
 	
-	size_t last_slash = this->filename.find_last_of("/\\");
-	title = (last_slash != std::string::npos ? this->filename.substr(last_slash + 1) : this->filename);
-	
-	std::string meta_filename = find_metadata(this->filename);
+	std::string meta_filename = find_metadata(filename);
 	if(!(meta_filename.empty()))
 	{
 		_load_metadata(meta_filename);
@@ -140,7 +144,6 @@ REHex::Document::Document(MacFileName &&filename):
 	
 	wxGetApp().Bind(PALETTE_CHANGED, &REHex::Document::OnColourPaletteChanged, this);
 }
-#endif /* __APPLE__ */
 
 void REHex::Document::_forward_buffer_events()
 {
@@ -172,7 +175,8 @@ void REHex::Document::reload()
 	/* Ensure no transaction is in progress. */
 	assert(undo_stack.empty() || undo_stack.back().complete);
 	
-	if(filename.empty())
+	FileName filename = buffer->get_filename();
+	if(filename.GetFullPath().empty())
 	{
 		throw std::logic_error("Attempt to reload document with no backing file");
 	}
@@ -253,10 +257,9 @@ void REHex::Document::reload()
 	real_to_virt_segs.clear();
 	virt_to_real_segs.clear();
 	
-	size_t last_slash = filename.find_last_of("/\\");
-	title = (last_slash != std::string::npos ? filename.substr(last_slash + 1) : filename);
+	title = filename.GetFullName();
 	
-	std::string meta_filename = find_metadata(filename);
+	std::string meta_filename = find_metadata(filename.GetFullPath().ToStdString());
 	if(!(meta_filename.empty()))
 	{
 		_load_metadata(meta_filename);
@@ -286,7 +289,7 @@ void REHex::Document::save()
 		buffer->write_inplace();
 	}
 	
-	save_metadata_for(filename);
+	save_metadata_for(buffer->get_filename().GetFullPath().ToStdString());
 	
 	if(current_seq != saved_seq || externally_changed)
 	{
@@ -298,17 +301,15 @@ void REHex::Document::save()
 	}
 }
 
-void REHex::Document::save(const std::string &filename)
+void REHex::Document::save(const FileName &filename)
 {
 	bool externally_changed = file_deleted() || file_modified();
 	
 	buffer->write_inplace(filename);
-	this->filename = filename;
 	
-	size_t last_slash = filename.find_last_of("/\\");
-	title = (last_slash != std::string::npos ? filename.substr(last_slash + 1) : filename);
+	title = filename.GetFullName().ToStdString();
 	
-	save_metadata_for(filename);
+	save_metadata_for(filename.GetFullPath().ToStdString());
 	
 	if(current_seq != saved_seq || externally_changed)
 	{
@@ -336,9 +337,9 @@ void REHex::Document::set_title(const std::string &title)
 	ProcessEvent(document_title_event);
 }
 
-std::string REHex::Document::get_filename()
+REHex::FileName REHex::Document::get_filename() const
 {
-	return filename;
+	return buffer->get_filename();
 }
 
 bool REHex::Document::is_dirty()
@@ -1259,16 +1260,52 @@ bool REHex::Document::set_data_type(BitOffset offset, BitOffset length, const st
 	
 	TypeInfo type_info(type, options);
 	
-	_tracked_change("set data type",
-		[this, offset, length, type_info]()
+	BitOffset da_offset = offset;
+	BitOffset da_length = length;
+	
+	if(offset > BitOffset::ZERO)
+	{
+		auto prev_adjacent_type = types.get_range(offset - BitOffset(0, 1));
+		if(prev_adjacent_type != types.end() && prev_adjacent_type->second == type_info)
 		{
+			/* Range is immediately preceeded by one which already has the same TypeInfo, so we
+			 * must blat any existing analyser covering it so that a new merged one is created.
+			*/
+			
+			da_offset -= BitOffset(0, 1);
+			da_length += BitOffset(0, 1);
+		}
+	}
+	
+	{
+		auto next_adjacent_type = types.get_range(offset + length);
+		if(next_adjacent_type != types.end() && next_adjacent_type->second == type_info)
+		{
+			/* Range is immediately followed by one which already has the same TypeInfo, so we
+			 * must blat any existing analyser covering it so that a new merged one is created.
+			*/
+			
+			da_length += BitOffset(0, 1);
+		}
+	}
+	
+	auto replaced_types = types.get_slice(offset, length);
+	
+	_tracked_change("set data type",
+		[this, offset, length, type_info, da_offset, da_length]()
+		{
+			destroy_analysers(da_offset, da_length);
 			types.set_range(offset, length, type_info);
+			create_analysers();
 			_raise_types_changed();
 		},
 		
-		[]()
+		[this, replaced_types, da_offset, da_length]()
 		{
-			/* Data type changes are undone implicitly. */
+			destroy_analysers(da_offset, da_length);
+			types.set_slice(replaced_types);
+			create_analysers();
+			_raise_types_changed();
 		});
 	
 	return true;
@@ -1278,6 +1315,8 @@ bool REHex::Document::set_data_type_bulk(std::vector<std::tuple<BitOffset, BitOf
 {
 	std::vector< std::pair<BitRangeMap<TypeInfo>::Range, TypeInfo> > types2;
 	types2.reserve(types.size());
+	
+	BitRangeMap<TypeInfo> replaced_types;
 	
 	for(auto it = types.begin(); it != types.end(); ++it)
 	{
@@ -1291,18 +1330,25 @@ bool REHex::Document::set_data_type_bulk(std::vector<std::tuple<BitOffset, BitOf
 		}
 		
 		types2.emplace_back(BitRangeMap<TypeInfo>::Range(offset, length), ti);
+		
+		replaced_types.set_slice(this->types.get_slice(offset, length));
 	}
 	
 	_tracked_change("set data type",
 		[this, types2]()
 		{
-			this->types.set_bulk(std::vector< std::pair<BitRangeMap<TypeInfo>::Range, TypeInfo> >(types2));
+			destroy_analysers(BitOffset::ZERO, BitOffset::MAX);
+			this->types.set_bulk(std::vector< std::pair<BitRangeMap<TypeInfo>::Range, TypeInfo> >(types2)); // XXX
+			create_analysers();
 			_raise_types_changed();
 		},
 		
-		[]()
+		[this, replaced_types]()
 		{
-			/* Data type changes are undone implicitly. */
+			destroy_analysers(BitOffset::ZERO, BitOffset::MAX);
+			this->types.set_slice(replaced_types);
+			create_analysers();
+			_raise_types_changed();
 		});
 	
 	return true;
@@ -1331,6 +1377,18 @@ const REHex::CharacterEncoder *REHex::Document::get_text_encoder(BitOffset offse
 	
 	static REHex::CharacterEncoderASCII ascii_encoder;
 	return &ascii_encoder;
+}
+
+REHex::DataAnalyser *REHex::Document::get_analyser(BitOffset offset) const
+{
+	auto it = m_analysers.get_range(offset);
+	if(it != m_analysers.end())
+	{
+		return it->second.get();
+	}
+	else{
+		return NULL;
+	}
 }
 
 bool REHex::Document::set_virt_mapping(off_t real_offset, off_t virt_offset, off_t length)
@@ -1585,12 +1643,6 @@ void REHex::Document::undo()
 		highlight_colour_map = trans.old_highlight_colours;
 		highlights   = trans.old_highlights;
 		
-		if(types != trans.old_types)
-		{
-			types = trans.old_types;
-			_raise_types_changed();
-		}
-		
 		if(real_to_virt_segs != trans.old_real_to_virt_segs || virt_to_real_segs != trans.old_virt_to_real_segs)
 		{
 			real_to_virt_segs = trans.old_real_to_virt_segs;
@@ -1794,6 +1846,8 @@ void REHex::Document::_UNTRACKED_overwrite_data(BitOffset offset, const unsigned
 	assert(data_seq_slice.empty() || data_seq_slice.front().first.offset <= byte_offset);
 	assert(data_seq_slice.empty() || (data_seq_slice.back().first.offset + data_seq_slice.back().first.length) >= (byte_offset + byte_length));
 	
+	pause_analysers(BitOffset(byte_offset, 0), BitOffset(byte_length, 0));
+	
 	OffsetLengthEvent data_overwriting_event(this, DATA_OVERWRITING, byte_offset, byte_length);
 	ProcessEvent(data_overwriting_event);
 	
@@ -1806,11 +1860,30 @@ void REHex::Document::_UNTRACKED_overwrite_data(BitOffset offset, const unsigned
 		
 		OffsetLengthEvent data_overwrite_event(this, DATA_OVERWRITE, byte_offset, byte_length);
 		ProcessEvent(data_overwrite_event);
+		
+		{
+			auto it = m_analysers.get_range_in(BitOffset(byte_offset, 0), BitOffset(byte_length, 0));
+			BitOffset end = add_clamp_overflow(BitOffset(byte_offset, 0), BitOffset(byte_length, 0));
+			
+			while(it != m_analysers.end() && it->first.offset < end)
+			{
+				BitRange overlap = BitRange::intersection(BitRange(offset, length), BitRange(it->first.offset, it->first.length));
+				assert(!overlap.empty());
+				
+				assert(overlap.offset >= it->first.offset);
+				assert((overlap.length - (overlap.offset - it->first.offset)) <= it->first.length);
+				
+				it->second->refresh((overlap.offset - it->first.offset), overlap.length);
+				++it;
+			}
+		}
 	}
 	else{
 		OffsetLengthEvent data_overwrite_aborted_event(this, DATA_OVERWRITE_ABORTED, byte_offset, byte_length);
 		ProcessEvent(data_overwrite_aborted_event);
 	}
+	
+	resume_analysers(BitOffset(byte_offset, 0), BitOffset(byte_length, 0));
 }
 
 void REHex::Document::_UNTRACKED_overwrite_bits(BitOffset offset, const std::vector<bool> &data, const ByteRangeMap<unsigned int> &data_seq_slice)
@@ -1825,6 +1898,8 @@ void REHex::Document::_UNTRACKED_overwrite_bits(BitOffset offset, const std::vec
 	assert(data_seq_slice.empty() || data_seq_slice.front().first.offset <= byte_offset);
 	assert(data_seq_slice.empty() || (data_seq_slice.back().first.offset + data_seq_slice.back().first.length) >= (byte_offset + byte_length));
 	
+	pause_analysers(BitOffset(byte_offset, 0), BitOffset(byte_length, 0));
+	
 	OffsetLengthEvent data_overwriting_event(this, DATA_OVERWRITING, byte_offset, byte_length);
 	ProcessEvent(data_overwriting_event);
 	
@@ -1837,11 +1912,31 @@ void REHex::Document::_UNTRACKED_overwrite_bits(BitOffset offset, const std::vec
 		
 		OffsetLengthEvent data_overwrite_event(this, DATA_OVERWRITE, byte_offset, byte_length);
 		ProcessEvent(data_overwrite_event);
+		
+		{
+			BitOffset bits_length((data.size() / 8), (data.size() % 8));
+			auto it = m_analysers.get_range_in(offset, bits_length);
+			BitOffset end = add_clamp_overflow(offset, bits_length);
+			
+			while(it != m_analysers.end() && it->first.offset < end)
+			{
+				BitRange overlap = BitRange::intersection(BitRange(offset, bits_length), BitRange(it->first.offset, it->first.length));
+				assert(!overlap.empty());
+				
+				assert(overlap.offset >= it->first.offset);
+				assert((overlap.length - (overlap.offset - it->first.offset)) <= it->first.length);
+				
+				it->second->refresh((overlap.offset - it->first.offset), overlap.length);
+				++it;
+			}
+		}
 	}
 	else{
 		OffsetLengthEvent data_overwrite_aborted_event(this, DATA_OVERWRITE_ABORTED, byte_offset, byte_length);
 		ProcessEvent(data_overwrite_aborted_event);
 	}
+	
+	resume_analysers(BitOffset(byte_offset, 0), BitOffset(byte_length, 0));
 }
 
 /* Insert some data into the Buffer and update our own data structures. */
@@ -1853,6 +1948,17 @@ void REHex::Document::_UNTRACKED_insert_data(off_t offset, const unsigned char *
 	OffsetLengthEvent data_inserting_event(this, DATA_INSERTING, offset, length);
 	ProcessEvent(data_inserting_event);
 	
+	{
+		/* Delete any analyser straddling the insertion point. */
+		auto it = m_analysers.get_range(BitOffset(offset, 0) - BitOffset(0, 1));
+		if(it != m_analysers.end() && (it->first.offset + it->first.length) > BitOffset(offset, 0))
+		{
+			m_analysers.erase(it);
+		}
+	}
+	
+	pause_analysers(offset, BitOffset::MAX);
+	
 	bool ok = buffer->insert_data(offset, data, length);
 	assert(ok);
 	
@@ -1863,6 +1969,42 @@ void REHex::Document::_UNTRACKED_insert_data(off_t offset, const unsigned char *
 		
 		types.data_inserted(offset, length);
 		types.set_range(offset, length, TypeInfo(""));
+		
+		{
+			auto it = m_analysers.end();
+			
+			if(it != m_analysers.begin())
+			{
+				--it;
+				
+				std::vector< std::tuple<BitOffset, BitOffset, std::unique_ptr<DataAnalyser> > > tmp;
+				
+				while(it->first.offset.byte() >= offset)
+				{
+					BitOffset analyser_offset = it->first.offset + BitOffset(length, 0);
+					BitOffset analyser_length = it->first.length;
+					
+					std::unique_ptr<DataAnalyser> analyser;
+					std::tie(analyser, it) = m_analysers.remove_erase(it);
+					
+					analyser->rebase(analyser_offset);
+					tmp.emplace_back(analyser_offset, analyser_length, std::move(analyser));
+					
+					if(it == m_analysers.begin())
+					{
+						break;
+					}
+					else{
+						--it;
+					}
+				}
+				
+				for(auto it = tmp.begin(); it != tmp.end(); ++it)
+				{
+					m_analysers.insert(std::get<0>(*it), std::get<1>(*it), std::move(std::get<2>(*it)));
+				}
+			}
+		}
 		
 		OffsetLengthEvent data_insert_event(this, DATA_INSERT, offset, length);
 		ProcessEvent(data_insert_event);
@@ -1886,6 +2028,9 @@ void REHex::Document::_UNTRACKED_insert_data(off_t offset, const unsigned char *
 		OffsetLengthEvent data_insert_aborted_event(this, DATA_INSERT_ABORTED, offset, length);
 		ProcessEvent(data_insert_aborted_event);
 	}
+	
+	resume_analysers(offset, BitOffset::MAX);
+	create_analysers();
 }
 
 void REHex::Document::_update_mappings_data_inserted(off_t offset, off_t length)
@@ -1965,6 +2110,28 @@ void REHex::Document::_UNTRACKED_erase_data(off_t offset, off_t length)
 	OffsetLengthEvent data_erasing_event(this, DATA_ERASING, offset, length);
 	ProcessEvent(data_erasing_event);
 	
+	BitOffset da_offset = BitOffset(offset, 0);
+	BitOffset da_length = BitOffset(length, 0);
+	
+	if(offset > 0)
+	{
+		auto prev_adjacent_type = types.get_range(da_offset - BitOffset(0, 1));
+		auto next_adjacent_type = types.get_range(da_offset + da_length);
+		
+		if(prev_adjacent_type != types.end() && next_adjacent_type != types.end() && prev_adjacent_type->second == next_adjacent_type->second)
+		{
+			/* We are erasing a byte range which is surrounded by the same type on both sides, both
+			 * ranges must have their analysers destroyed so a new merged one can be created.
+			*/
+		
+			da_offset -= BitOffset(0, 1);
+			da_length += BitOffset(0, 2);
+		}
+	}
+	
+	destroy_analysers(da_offset, da_length);
+	pause_analysers(offset, BitOffset::MAX);
+	
 	bool ok = buffer->erase_data(offset, length);
 	assert(ok);
 	
@@ -1973,6 +2140,14 @@ void REHex::Document::_UNTRACKED_erase_data(off_t offset, off_t length)
 		data_seq.data_erased(offset, length);
 		
 		types.data_erased(offset, length);
+		
+		for(auto it = m_analysers.get_range_in(offset, BitOffset::MAX); it != m_analysers.end(); ++it)
+		{
+			assert(it->first.offset >= (offset + length));
+			it->second->rebase(it->first.offset - length);
+		}
+		
+		m_analysers.data_erased(offset, length);
 		
 		OffsetLengthEvent data_erase_event(this, DATA_ERASE, offset, length);
 		ProcessEvent(data_erase_event);
@@ -2002,6 +2177,9 @@ void REHex::Document::_UNTRACKED_erase_data(off_t offset, off_t length)
 		OffsetLengthEvent data_erase_aborted_event(this, DATA_ERASE_ABORTED, offset, length);
 		ProcessEvent(data_erase_aborted_event);
 	}
+	
+	resume_analysers(offset, BitOffset::MAX);
+	create_analysers();
 }
 
 bool REHex::Document::_virt_to_real_segs_data_erased(off_t offset, off_t length)
@@ -2416,24 +2594,42 @@ void REHex::Document::load_metadata(const std::string &filename)
 		throw std::runtime_error(json_err.text);
 	}
 	
-	wxGetApp().bulk_updates_freeze();
+	std::shared_ptr<json_t> meta_guard(meta, [](json_t *p) { json_decref(p); });
 	
-	ScopedTransaction t(this, "Import metadata");
-	load_metadata(meta);
-	t.commit();
+	BitRangeMap<TypeInfo> old_types = types;
 	
-	/* Fire off every metadata change signal. This will trigger an unnecessary amount of
-	 * processing, but there's no way to coalesce these together (yet).
-	*/
-	
-	_raise_comment_modified();
-	_raise_highlights_changed();
-	_raise_types_changed();
-	_raise_mappings_changed();
-	
-	wxGetApp().bulk_updates_thaw();
-	
-	json_decref(meta);
+	_tracked_change("Import metadata",
+		[this, meta_guard]()
+		{
+			wxGetApp().bulk_updates_freeze();
+			
+			load_metadata(meta_guard.get());
+			
+			/* Fire off every metadata change signal. This will trigger an unnecessary amount of
+			 * processing, but there's no way to coalesce these together (yet).
+			*/
+			
+			_raise_comment_modified();
+			_raise_highlights_changed();
+			_raise_types_changed();
+			_raise_mappings_changed();
+			
+			wxGetApp().bulk_updates_thaw();
+		},
+		
+		[this, old_types]()
+		{
+			wxGetApp().bulk_updates_freeze();
+			
+			destroy_analysers(BitOffset::ZERO, BitOffset::MAX);
+			types = old_types;
+			create_analysers();
+			
+			/* Types aren't managed by the undo system - we need to signal the rollback ourselves. */
+			_raise_types_changed();
+			
+			wxGetApp().bulk_updates_thaw();
+		});
 }
 
 void REHex::Document::_load_metadata(const std::string &filename)
@@ -2502,6 +2698,101 @@ void REHex::Document::load_metadata(const json_t *metadata)
 	
 	json_t *write_protect = json_object_get(metadata, "write_protect");
 	set_write_protect(json_is_true(write_protect));
+	
+	destroy_analysers(BitOffset::ZERO, BitOffset::MAX);
+	create_analysers();
+}
+
+void REHex::Document::serialise(FileWriter *file)
+{
+	file->write_tlv("BUFF", [&]()
+	{
+		buffer->serialise(file);
+	});
+
+	file->write_tlv("TITL", title.data(), title.length());
+
+	json_t *metadata = serialise_metadata(false);
+	if(metadata != NULL)
+	{
+		char *metadata_json = json_dumps(metadata, JSON_COMPACT | JSON_SORT_KEYS);
+
+		json_decref(metadata);
+		metadata = NULL;
+
+		if(metadata_json == NULL)
+		{
+			throw std::bad_alloc();
+		}
+
+		file->write_tlv("META", metadata_json, strlen(metadata_json));
+
+		free(metadata_json);
+	}
+
+	for(auto it = data_seq.begin(); it != data_seq.end(); ++it)
+	{
+		if(it->second != saved_seq)
+		{
+			int64_t data[] = {
+				(int64_t)(htole64(it->first.offset)),
+				(int64_t)(htole64(it->first.length)),
+			};
+			
+			file->write_tlv("DBYT", data, sizeof(data));
+		}
+	}
+}
+
+std::unique_ptr<REHex::Document> REHex::Document::deserialise(FileReader *file)
+{
+	std::unique_ptr<Buffer> buffer;
+	std::string title;
+	std::unique_ptr<json_t, void(*)(json_t*)> metadata(nullptr, json_decref);
+	ByteRangeSet dirty_ranges;
+
+	while(file->read_tlv([&](const FourCC &type, uint32_t length)
+	{
+		if(type == "BUFF")
+		{
+			buffer = Buffer::deserialise(file);
+		}
+		else if(type == "TITL")
+		{
+			std::vector<char> buf(length);
+			file->read(buf.data(), length, length);
+
+			title = std::string(buf.data(), length);
+		}
+		else if(type == "META")
+		{
+			metadata = file->read_json();
+		}
+		else if(type == "DBYT")
+		{
+			int64_t offset = le64toh(file->read<int64_t>());
+			int64_t length = le64toh(file->read<int64_t>());
+
+			dirty_ranges.set_range(offset, length);
+		}
+	})) {}
+
+	std::unique_ptr<Document> document(new Document(std::move(buffer)));
+	document->title = title;
+
+	if(metadata != NULL)
+	{
+		document->load_metadata(metadata.get());
+	}
+
+	document->current_seq = 1;
+	for(auto it = dirty_ranges.begin(); it != dirty_ranges.end(); ++it)
+	{
+		document->data_seq.set_range(it->offset, it->length, 1);
+	}
+	
+	return document;
+	
 }
 
 void REHex::Document::_raise_comment_modified()
@@ -2552,6 +2843,76 @@ void REHex::Document::OnColourPaletteChanged(wxCommandEvent &event)
 {
 	highlight_colour_map.set_default_lightness(active_palette->get_default_highlight_lightness());
 	event.Skip();
+}
+
+void REHex::Document::create_analysers()
+{
+	for(auto it = types.begin(); it != types.end(); ++it)
+	{
+		if(it->second.name == "")
+		{
+			/* No assigned data type. */
+			continue;
+		}
+		
+		auto existing_analyser = m_analysers.get_range_in(it->first.offset, it->first.length);
+		if(existing_analyser != m_analysers.end())
+		{
+			assert(existing_analyser->first.offset == it->first.offset);
+			assert(existing_analyser->first.length == it->first.length);
+			
+			continue;
+		}
+		
+		const DataTypeRegistration *treg = DataTypeRegistry::get_registration(it->second.name);
+		assert(treg != NULL);
+		
+		if(treg != NULL)
+		{
+			std::shared_ptr<const DataType> dtype = treg->get_type(it->second.options);
+			
+			if(dtype->analyser_factory)
+			{
+				std::unique_ptr<DataAnalyser> analyser = dtype->analyser_factory(this, it->first.offset, it->first.length);
+				m_analysers.insert(it->first.offset, it->first.length, std::move(analyser));
+			}
+		}
+	}
+}
+
+void REHex::Document::destroy_analysers(BitOffset offset, BitOffset length)
+{
+	auto it = m_analysers.get_range_in(offset, length);
+	BitOffset end = add_clamp_overflow(offset, length);
+	
+	while(it != m_analysers.end() && it->first.offset < end)
+	{
+		it = m_analysers.erase(it);
+	}
+}
+
+void REHex::Document::pause_analysers(BitOffset offset, BitOffset length)
+{
+	auto it = m_analysers.get_range_in(offset, length);
+	BitOffset end = add_clamp_overflow(offset, length);
+	
+	while(it != m_analysers.end() && it->first.offset < end)
+	{
+		it->second->pause();
+		++it;
+	}
+}
+
+void REHex::Document::resume_analysers(BitOffset offset, BitOffset length)
+{
+	auto it = m_analysers.get_range_in(offset, length);
+	BitOffset end = add_clamp_overflow(offset, length);
+	
+	while(it != m_analysers.end() && it->first.offset < end)
+	{
+		it->second->resume();
+		++it;
+	}
 }
 
 bool REHex::Document::ProcessEvent(wxEvent &event)
