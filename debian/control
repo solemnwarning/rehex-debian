@@ -29,7 +29,7 @@ Architecture: any
 Depends:
  ${shlibs:Depends},
  ${misc:Depends},
- libbotan-3-10,
+ libbotan-3-12,
  libcapstone5,
  libjansson4,
  liblua5.4-0,
