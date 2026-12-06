@@ -1,5 +1,5 @@
 /* Reverse Engineer's Hex Editor
- * Copyright (C) 2018-2025 Daniel Collins <solemnwarning@solemnwarning.net>
+ * Copyright (C) 2018-2026 Daniel Collins <solemnwarning@solemnwarning.net>
  *
  * This program is free software; you can redistribute it and/or modify it
  * under the terms of the GNU General Public License version 2 as published by
@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "App.hpp"
+#include "CodeAnalyser.hpp"
 #include "DataType.hpp"
 #include "disassemble.hpp"
 #include "DisassemblyRegion.hpp"
@@ -61,8 +62,13 @@ static const CSArchitecture known_arch_list[] = {
 	{ "armeb", "ARM (big endian)",  CS_ARCH_ARM, CS_MODE_ARM | CS_MODE_BIG_ENDIAN },
 	/* Add THUMB? */
 	
+	#if CS_MAKE_VERSION(CS_API_MAJOR, CS_API_MINOR) >= CS_MAKE_VERSION(6, 0)
+	{ "aarch64",    "AArch64 (ARM64)",              CS_ARCH_AARCH64, CS_MODE_ARM | CS_MODE_LITTLE_ENDIAN },
+	{ "aarch64_be", "AArch64 (ARM64, big endian)",  CS_ARCH_AARCH64, CS_MODE_ARM | CS_MODE_BIG_ENDIAN },
+	#else
 	{ "aarch64",    "AArch64 (ARM64)",              CS_ARCH_ARM64, CS_MODE_ARM | CS_MODE_LITTLE_ENDIAN },
 	{ "aarch64_be", "AArch64 (ARM64, big endian)",  CS_ARCH_ARM64, CS_MODE_ARM | CS_MODE_BIG_ENDIAN },
+	#endif
 	
 	#if CS_MAKE_VERSION(CS_API_MAJOR, CS_API_MINOR) >= CS_MAKE_VERSION(4, 0)
 	{ "m680x-6301",  "Hitachi 6301/6303",  CS_ARCH_M680X,  CS_MODE_M680X_6301 },
@@ -102,6 +108,11 @@ static const CSArchitecture known_arch_list[] = {
 	#if CS_MAKE_VERSION(CS_API_MAJOR, CS_API_MINOR) >= CS_MAKE_VERSION(5, 0)
 	{ "riscv32", "RISC-V RV32G", CS_ARCH_RISCV, CS_MODE_RISCV32 },
 	{ "riscv64", "RISC-V RV64G", CS_ARCH_RISCV, CS_MODE_RISCV64 },
+	#endif
+
+	#if CS_MAKE_VERSION(CS_API_MAJOR, CS_API_MINOR) >= CS_MAKE_VERSION(6, 0)
+	{ "riscvc", "RISC-V Compressed Instruction Set", CS_ARCH_RISCV, CS_MODE_RISCV_C },
+	#elif CS_MAKE_VERSION(CS_API_MAJOR, CS_API_MINOR) >= CS_MAKE_VERSION(5, 0)
 	{ "riscvc", "RISC-V Compressed Instruction Set", CS_ARCH_RISCV, CS_MODE_RISCVC },
 	#endif
 	
@@ -139,9 +150,14 @@ static void Initialize_disassembler()
 				REHex::DataType()
 					.WithWordSize(REHex::BitOffset(1, 0))
 					.WithVariableSizeRegion(
-						[desc](REHex::SharedDocumentPointer &doc, REHex::BitOffset offset, REHex::BitOffset length, REHex::BitOffset virt_offset)
+						[desc](REHex::SharedDocumentPointer &doc, REHex::BitOffset offset, REHex::BitOffset length, REHex::BitOffset virt_offset, const REHex::DocumentCtrl::GenericDataRegion::RangeTextColourFunction &text_colour_func)
 						{
-							return new REHex::DisassemblyRegion(doc, offset, length, virt_offset, desc.arch, desc.mode);
+							return new REHex::DisassemblyRegion(doc, offset, length, virt_offset, text_colour_func);
+						})
+					.WithDataAnalyser(
+						[desc](REHex::Document *doc, REHex::BitOffset offset, REHex::BitOffset length)
+						{
+							return std::unique_ptr<REHex::DataAnalyser>(new REHex::CodeAnalyser(doc, offset, length, desc.arch, desc.mode));
 						}));
 		}
 		else
@@ -152,7 +168,7 @@ static void Initialize_disassembler()
 }
 
 static REHex::App::SetupHookRegistration Initialize_disassembler_hook(
-	REHex::App::SetupPhase::READY,
+	REHex::App::SetupPhase::EARLY,
 	&Initialize_disassembler);
 
 REHex::Disassemble::Disassemble(wxWindow *parent, SharedDocumentPointer &document, DocumentCtrl *document_ctrl):
@@ -216,13 +232,13 @@ REHex::ToolPanel::Shape REHex::Disassemble::shape() const
 	return ToolPanel::TPS_TALL;
 }
 
-void REHex::Disassemble::save_state(wxConfig *config) const
+void REHex::Disassemble::save_state(wxConfigBase *config) const
 {
 	const char *triple = arch_list[ arch->GetSelection() ].triple;
 	config->Write("arch", triple);
 }
 
-void REHex::Disassemble::load_state(wxConfig *config)
+void REHex::Disassemble::load_state(wxConfigBase *config)
 {
 	std::string cur_triple = arch_list[ arch->GetSelection() ].triple;
 	std::string new_triple = config->Read("arch", cur_triple).ToStdString();

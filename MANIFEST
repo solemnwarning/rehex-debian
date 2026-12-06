@@ -1,6 +1,11 @@
 .editorconfig
 .github/FUNDING.yml
 .gitignore
+.vscode/c_cpp_properties.json
+.vscode/extensions.json
+.vscode/launch.json
+.vscode/settings.json
+.vscode/tasks.json
 CHANGES.txt
 COMPILING.md
 LICENSE.txt
@@ -11,6 +16,7 @@ Makefile.msvc
 Makefile.osx
 Makefile.win
 README.md
+doc/FORMATS.md
 doc/comments-types.gif
 doc/file-diff.gif
 doc/ldoc.config.ld
@@ -80,12 +86,14 @@ help/content/value-colour-settings.png
 help/content/virt-mapping-dialog.png
 help/content/virt-mapping-exe1.png
 help/contents.txt
+help/gen-types.pl
 help/online/content/favicon.ico
 help/online/content/htmbook.png
 help/online/content/htmpage.png
 help/online/content/style.css
 help/online/templates/code.tt
 help/online/templates/page.tt
+help/pages/appendix-types.tt
 help/pages/bitedit.tt
 help/pages/bitmap.tt
 help/pages/bt-funcs.tt
@@ -139,6 +147,8 @@ msvc/rehex.props
 msvc/rehex.sln
 msvc/rehex.vcxproj
 msvc/rehex.vcxproj.filters
+msvc/rehex_lib/rehex_lib.vcxproj
+msvc/rehex_lib/rehex_lib.vcxproj.filters
 msvc/resources/resources.vcxproj
 msvc/resources/resources.vcxproj.filters
 msvc/tests.props
@@ -316,6 +326,7 @@ res/offsets16.png
 res/offsets24.png
 res/offsets32.png
 res/offsets48.png
+res/rehex-workspace.xml
 res/rehex.desktop
 res/rehex.exe.manifest
 res/shortcut48.png
@@ -330,6 +341,16 @@ res/version.cpp
 res/version.h
 res/winres.h
 res/winres.rc
+res/workspace/bookmark.svg
+res/workspace/workspace.ico
+res/workspace/workspace1024.png
+res/workspace/workspace128.png
+res/workspace/workspace16.png
+res/workspace/workspace256.png
+res/workspace/workspace32.png
+res/workspace/workspace48.png
+res/workspace/workspace512.png
+res/workspace/workspace64.png
 res/zoom_in_dark_16.png
 res/zoom_in_light_16.png
 res/zoom_out_dark_16.png
@@ -380,6 +401,8 @@ src/ClickText.cpp
 src/ClickText.hpp
 src/ClipboardUtils.cpp
 src/ClipboardUtils.hpp
+src/CodeAnalyser.cpp
+src/CodeAnalyser.hpp
 src/CodeCtrl.cpp
 src/CodeCtrl.hpp
 src/ColourPickerCtrl.cpp
@@ -405,6 +428,7 @@ src/DataMapTool.cpp
 src/DataMapTool.hpp
 src/DataType.cpp
 src/DataType.hpp
+src/DataTypeRegistration.luadoc
 src/DataView.cpp
 src/DataView.hpp
 src/DetachableNotebook.cpp
@@ -421,6 +445,9 @@ src/EditCommentDialog.hpp
 src/Events.cpp
 src/Events.hpp
 src/FastRectangleFiller.hpp
+src/FileName.hpp
+src/FileReader.cpp
+src/FileReader.hpp
 src/FileWriter.cpp
 src/FileWriter.hpp
 src/FillRangeDialog.cpp
@@ -429,6 +456,7 @@ src/FixedSizeValueRegion.cpp
 src/FixedSizeValueRegion.hpp
 src/FontCharacterCache.cpp
 src/FontCharacterCache.hpp
+src/FourCC.hpp
 src/GotoOffsetDialog.cpp
 src/GotoOffsetDialog.hpp
 src/HSVColour.cpp
@@ -455,6 +483,8 @@ src/MacFileHistory.hpp
 src/MacFileName.hpp
 src/MacFileName.mm
 src/MainWindow.luadoc
+src/MathUtils.cpp
+src/MathUtils.hpp
 src/MultiSplitter.cpp
 src/MultiSplitter.hpp
 src/NestedOffsetLengthMap.hpp
@@ -480,6 +510,8 @@ src/SettingsDialog.cpp
 src/SettingsDialog.hpp
 src/SettingsDialogByteColour.cpp
 src/SettingsDialogByteColour.hpp
+src/SettingsDialogFont.cpp
+src/SettingsDialogFont.hpp
 src/SettingsDialogGeneral.cpp
 src/SettingsDialogGeneral.hpp
 src/SettingsDialogHighlights.cpp
@@ -492,6 +524,8 @@ src/StringPanel.hpp
 src/Tab.cpp
 src/Tab.hpp
 src/Tab.luadoc
+src/TempDirectory.cpp
+src/TempDirectory.hpp
 src/ThreadPool.cpp
 src/ThreadPool.hpp
 src/ToolDock.cpp
@@ -514,10 +548,15 @@ src/disassemble.hpp
 src/document.cpp
 src/document.hpp
 src/endian_conv.hpp
+src/lua-bindings/.gitignore
 src/lua-bindings/FuncWrapper.hpp
-src/lua-bindings/rehex.i
-src/lua-bindings/rehex_override.hpp
-src/lua-bindings/rehex_rules.lua
+src/lua-bindings/rehex_app.i
+src/lua-bindings/rehex_app_override.hpp
+src/lua-bindings/rehex_app_rules.lua
+src/lua-bindings/rehex_lib.i
+src/lua-bindings/rehex_lib_module.cpp
+src/lua-bindings/rehex_lib_override.hpp
+src/lua-bindings/rehex_lib_rules.lua
 src/lua-plugin-preload.lua
 src/mainwindow.cpp
 src/mainwindow.hpp
@@ -547,6 +586,7 @@ tests/ByteRangeTree.cpp
 tests/CharacterEncoder.cpp
 tests/CharacterFinder.cpp
 tests/Checksum.cpp
+tests/CodeAnalyser.cpp
 tests/CommentTree.cpp
 tests/CommentsDataObject.cpp
 tests/ConsoleBuffer.cpp
@@ -559,7 +599,9 @@ tests/DisassemblyRegion.cpp
 tests/Document.cpp
 tests/DocumentCtrl.cpp
 tests/FastRectangleFiller.cpp
+tests/FileReader.cpp
 tests/FileWriter.cpp
+tests/FourCC.cpp
 tests/HSVColour.cpp
 tests/HierarchicalByteAccumulator.cpp
 tests/HighlightColourMap.cpp
