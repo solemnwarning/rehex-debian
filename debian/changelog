@@ -1,3 +1,34 @@
+rehex (0.65.0-0~debian13) trixie; urgency=low
+
+  * Add options for controlling how changed bytes are displayed (#283).
+
+  * Add SetDataType() template function (#270).
+
+  * Fix DPI scaling of text in main view (#284).
+
+  * Save application state at session end and restore when application
+    is next started.
+
+  * Add option to save application windows at exit and restore when
+    the application is next started.
+
+  * Add "Save Workspace" and "Open Workspace" commands to save/restore
+    open documents in the current window.
+
+  * Close all windows when the "Exit" command is selected.
+
+  * Fix compilation error from when using Capstone 6.0 (#288).
+
+  * Improve display of selection length in status bar and allow toggling
+    offset/length base or insert/overwrite by clicking appropriate area
+    of status bar (#289).
+
+  * Display annotated data types when comparing files (#161).
+
+  * Fix tab key navigation (#291).
+
+ -- Daniel Collins <solemnwarning@solemnwarning.net>  Sun, 06 Dec 2026 22:05:54 +0000
+
 rehex (0.64.0-0~debian13+1) trixie; urgency=low
 
   * Fix bad merge.
