@@ -276,12 +276,12 @@ REHex::ToolPanel::Shape REHex::BitmapTool::shape() const
 	return ToolPanel::TPS_TALL;
 }
 
-void REHex::BitmapTool::save_state(wxConfig *config) const
+void REHex::BitmapTool::save_state(wxConfigBase *config) const
 {
 	// TODO
 }
 
-void REHex::BitmapTool::load_state(wxConfig *config)
+void REHex::BitmapTool::load_state(wxConfigBase *config)
 {
 	// TODO
 }
@@ -359,7 +359,7 @@ void REHex::BitmapTool::reset_row_length_spinner()
 void REHex::BitmapTool::update()
 {
 	try {
-		image_offset = offset_textctrl->GetValue<BitOffset>(BitOffset::ZERO);
+		image_offset = offset_textctrl->GetNumericValue<BitOffset>(BitOffset::ZERO);
 	}
 	catch(const NumericTextCtrl::InputError&)
 	{

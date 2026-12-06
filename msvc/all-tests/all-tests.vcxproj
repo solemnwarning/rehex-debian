@@ -268,6 +268,8 @@
     <ClCompile Include="..\..\src\ChecksumImpl.cpp" />
     <ClCompile Include="..\..\src\ClickText.cpp" />
     <ClCompile Include="..\..\src\ClipboardUtils.cpp" />
+    <ClCompile Include="..\..\src\CodeAnalyser.cpp" />
+    <ClCompile Include="..\..\src\CodeCtrl.cpp" />
     <ClCompile Include="..\..\src\ColourPickerCtrl.cpp" />
     <ClCompile Include="..\..\src\CommentTree.cpp" />
     <ClCompile Include="..\..\src\ConsoleBuffer.cpp" />
@@ -279,11 +281,13 @@
     <ClCompile Include="..\..\src\DataView.cpp" />
     <ClCompile Include="..\..\src\DetachableNotebook.cpp" />
     <ClCompile Include="..\..\src\DiffWindow.cpp" />
+    <ClCompile Include="..\..\src\disassemble.cpp" />
     <ClCompile Include="..\..\src\DisassemblyRegion.cpp" />
     <ClCompile Include="..\..\src\document.cpp" />
     <ClCompile Include="..\..\src\DocumentCtrl.cpp" />
     <ClCompile Include="..\..\src\EditCommentDialog.cpp" />
     <ClCompile Include="..\..\src\Events.cpp" />
+    <ClCompile Include="..\..\src\FileReader.cpp" />
     <ClCompile Include="..\..\src\FileWriter.cpp" />
     <ClCompile Include="..\..\src\FillRangeDialog.cpp" />
     <ClCompile Include="..\..\src\FixedSizeValueRegion.cpp" />
@@ -296,10 +300,12 @@
     <ClCompile Include="..\..\src\IntelHexImport.cpp" />
     <ClCompile Include="..\..\src\LicenseDialog.cpp" />
     <ClCompile Include="..\..\src\LoadingSpinner.cpp" />
-    <ClCompile Include="..\..\src\lua-bindings\rehex_bind.cpp" />
+    <ClCompile Include="..\..\src\lua-bindings\rehex_app_bind.cpp" />
+    <ClCompile Include="..\..\src\lua-bindings\rehex_lib_bind.cpp" />
     <ClCompile Include="..\..\src\lua-plugin-preload.c" />
     <ClCompile Include="..\..\src\LuaPluginLoader.cpp" />
     <ClCompile Include="..\..\src\mainwindow.cpp" />
+    <ClCompile Include="..\..\src\MathUtils.cpp" />
     <ClCompile Include="..\..\src\MultiSplitter.cpp" />
     <ClCompile Include="..\..\src\Palette.cpp" />
     <ClCompile Include="..\..\src\PopupTipWindow.cpp" />
@@ -309,11 +315,13 @@
     <ClCompile Include="..\..\src\search.cpp" />
     <ClCompile Include="..\..\src\SettingsDialog.cpp" />
     <ClCompile Include="..\..\src\SettingsDialogByteColour.cpp" />
+    <ClCompile Include="..\..\src\SettingsDialogFont.cpp" />
     <ClCompile Include="..\..\src\SettingsDialogGeneral.cpp" />
     <ClCompile Include="..\..\src\SettingsDialogHighlights.cpp" />
     <ClCompile Include="..\..\src\SettingsDialogKeyboard.cpp" />
     <ClCompile Include="..\..\src\StringPanel.cpp" />
     <ClCompile Include="..\..\src\Tab.cpp" />
+    <ClCompile Include="..\..\src\TempDirectory.cpp" />
     <ClCompile Include="..\..\src\textentrydialog.cpp" />
     <ClCompile Include="..\..\src\ThreadPool.cpp" />
     <ClCompile Include="..\..\src\ToolPanel.cpp" />
@@ -335,6 +343,7 @@
     <ClCompile Include="..\..\tests\CharacterEncoder.cpp" />
     <ClCompile Include="..\..\tests\CharacterFinder.cpp" />
     <ClCompile Include="..\..\tests\Checksum.cpp" />
+    <ClCompile Include="..\..\tests\CodeAnalyser.cpp" />
     <ClCompile Include="..\..\tests\CommentsDataObject.cpp" />
     <ClCompile Include="..\..\tests\CommentTree.cpp" />
     <ClCompile Include="..\..\tests\ConsoleBuffer.cpp" />
@@ -347,7 +356,9 @@
     <ClCompile Include="..\..\tests\DocumentCtrl.cpp" />
     <ClCompile Include="..\..\tests\endian_conv.cpp" />
     <ClCompile Include="..\..\tests\FastRectangleFiller.cpp" />
+    <ClCompile Include="..\..\tests\FileReader.cpp" />
     <ClCompile Include="..\..\tests\FileWriter.cpp" />
+    <ClCompile Include="..\..\tests\FourCC.cpp" />
     <ClCompile Include="..\..\tests\HierarchicalByteAccumulator.cpp" />
     <ClCompile Include="..\..\tests\HighlightColourMap.cpp" />
     <ClCompile Include="..\..\tests\HSVColour.cpp" />
@@ -420,24 +431,19 @@
     <ClInclude Include="..\..\src\lua-plugin-preload.h" />
   </ItemGroup>
   <ItemGroup>
-    <CustomBuild Include="..\..\src\lua-bindings\rehex_rules.lua">
+    <CustomBuild Include="..\..\src\lua-bindings\rehex_app_rules.lua">
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">cd $(SolutionDir).. &amp;&amp; $(luaPath) -e"rulesFilename=\"src/lua-bindings/rehex_rules.lua\"" wxLua/bindings/genwxbind.lua</Command>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">cd $(SolutionDir).. &amp;&amp; $(luaPath) -e"rulesFilename=\"src/lua-bindings/rehex_rules.lua\"" wxLua/bindings/genwxbind.lua</Command>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">cd $(SolutionDir).. &amp;&amp; $(luaPath) -e"rulesFilename=\"src/lua-bindings/rehex_rules.lua\"" wxLua/bindings/genwxbind.lua</Command>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">cd $(SolutionDir).. &amp;&amp; $(luaPath) -e"rulesFilename=\"src/lua-bindings/rehex_rules.lua\"" wxLua/bindings/genwxbind.lua</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">..\..\src\lua-bindings\rehex_bind.h;..\..\src\lua-bindings\rehex_bind.cpp;..\..\src\lua-bindings\rehex_datatypes.lua;%(Outputs)</Outputs>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">..\..\src\lua-bindings\rehex_bind.h;..\..\src\lua-bindings\rehex_bind.cpp;..\..\src\lua-bindings\rehex_datatypes.lua;%(Outputs)</Outputs>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">..\..\src\lua-bindings\rehex_bind.h;..\..\src\lua-bindings\rehex_bind.cpp;..\..\src\lua-bindings\rehex_datatypes.lua;%(Outputs)</Outputs>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">..\..\src\lua-bindings\rehex_bind.h;..\..\src\lua-bindings\rehex_bind.cpp;..\..\src\lua-bindings\rehex_datatypes.lua;%(Outputs)</Outputs>
-      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">..\..\src\lua-bindings\FuncWrapper.hpp;..\..\src\lua-bindings\rehex.i;..\..\src\lua-bindings\rehex_override.hpp;%(AdditionalInputs)</AdditionalInputs>
-      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">..\..\src\lua-bindings\FuncWrapper.hpp;..\..\src\lua-bindings\rehex.i;..\..\src\lua-bindings\rehex_override.hpp;%(AdditionalInputs)</AdditionalInputs>
-      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">..\..\src\lua-bindings\FuncWrapper.hpp;..\..\src\lua-bindings\rehex.i;..\..\src\lua-bindings\rehex_override.hpp;%(AdditionalInputs)</AdditionalInputs>
-      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">..\..\src\lua-bindings\FuncWrapper.hpp;..\..\src\lua-bindings\rehex.i;..\..\src\lua-bindings\rehex_override.hpp;%(AdditionalInputs)</AdditionalInputs>
-      <BuildInParallel Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">true</BuildInParallel>
-      <BuildInParallel Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</BuildInParallel>
-      <BuildInParallel Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">true</BuildInParallel>
-      <BuildInParallel Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</BuildInParallel>
+      <Command>cd $(SolutionDir).. &amp;&amp; $(luaPath) -e"rulesFilename=\"src/lua-bindings/rehex_app_rules.lua\"" wxLua/bindings/genwxbind.lua</Command>
+      <Outputs>..\..\src\lua-bindings\rehex_app_bind.h;..\..\src\lua-bindings\rehex_app_bind.cpp;..\..\src\lua-bindings\rehex_app_datatypes.lua;..\..\src\lua-bindings\rehex_lib_datatypes.lua;%(Outputs)</Outputs>
+      <AdditionalInputs>..\..\src\lua-bindings\FuncWrapper.hpp;..\..\src\lua-bindings\rehex_app.i;..\..\src\lua-bindings\rehex_app_override.hpp;%(AdditionalInputs)</AdditionalInputs>
+      <BuildInParallel>true</BuildInParallel>
+    </CustomBuild>
+    <CustomBuild Include="..\..\src\lua-bindings\rehex_lib_rules.lua">
+      <FileType>Document</FileType>
+      <Command>cd $(SolutionDir).. &amp;&amp; $(luaPath) -e"rulesFilename=\"src/lua-bindings/rehex_lib_rules.lua\"" wxLua/bindings/genwxbind.lua</Command>
+      <Outputs>..\..\src\lua-bindings\rehex_lib_bind.h;..\..\src\lua-bindings\rehex_lib_bind.cpp;..\..\src\lua-bindings\rehex_lib_datatypes.lua;%(Outputs)</Outputs>
+      <AdditionalInputs>..\..\src\lua-bindings\FuncWrapper.hpp;..\..\src\lua-bindings\rehex_lib.i;..\..\src\lua-bindings\rehex_lib_override.hpp;;%(AdditionalInputs)</AdditionalInputs>
+      <BuildInParallel>true</BuildInParallel>
     </CustomBuild>
   </ItemGroup>
   <ItemGroup>

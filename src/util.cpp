@@ -218,20 +218,42 @@ std::string REHex::format_offset(BitOffset offset, OffsetBase base, BitOffset up
 	return fmt_out;
 }
 
-std::string REHex::format_size(off_t size_bytes)
+std::string REHex::format_size(off_t size_bytes, OffsetBase bytes_base)
 {
-	return format_size(size_bytes, wxGetApp().settings->get_size_unit());
+	return format_size(size_bytes, wxGetApp().settings->get_size_unit(), bytes_base);
 }
 
-std::string REHex::format_size(off_t size_bytes, SizeUnit unit)
+std::string REHex::format_size(off_t size_bytes, SizeUnit unit, OffsetBase bytes_base)
 {
 	const char *unit_sym = NULL;
 	off_t unit_div = 0;
+	bool prepend_bytes = false;
+	
+	auto fmt_bytes = [&]()
+	{
+		if(bytes_base == OFFSET_BASE_DEC)
+		{
+			return (wxNumberFormatter::ToString(size_bytes) + " bytes").ToStdString();
+		}
+		else{
+			assert(bytes_base == OFFSET_BASE_HEX);
+			
+			if(size_bytes <= 0xFFFF)
+			{
+				char x[16];
+				snprintf(x, sizeof(x), "0x%X bytes", (unsigned)(size_bytes));
+				return std::string(x);
+			}
+			else{
+				return format_offset(size_bytes, bytes_base) + " bytes";
+			}
+		}
+	};
 	
 	switch(unit)
 	{
 		case SizeUnit::B: B:
-			return (wxNumberFormatter::ToString(size_bytes) + " bytes").ToStdString();
+			return fmt_bytes();
 			
 		case SizeUnit::KiB: KiB:
 			unit_sym = "KiB";
@@ -254,6 +276,8 @@ std::string REHex::format_size(off_t size_bytes, SizeUnit unit)
 			break;
 			
 		case SizeUnit::AUTO_XiB:
+			prepend_bytes = true;
+			
 			if(size_bytes >= BYTES_PER_TiB || size_bytes <= -BYTES_PER_TiB)       goto TiB;
 			else if(size_bytes >= BYTES_PER_GiB || size_bytes <= -BYTES_PER_GiB)  goto GiB;
 			else if(size_bytes >= BYTES_PER_MiB || size_bytes <= -BYTES_PER_MiB)  goto MiB;
@@ -281,6 +305,8 @@ std::string REHex::format_size(off_t size_bytes, SizeUnit unit)
 			break;
 			
 		case SizeUnit::AUTO_XB:
+			prepend_bytes = true;
+			
 			if(size_bytes >= BYTES_PER_TB || size_bytes <= -BYTES_PER_TB)       goto TB;
 			else if(size_bytes >= BYTES_PER_GB || size_bytes <= -BYTES_PER_GB)  goto GB;
 			else if(size_bytes >= BYTES_PER_MB || size_bytes <= -BYTES_PER_MB)  goto MB;
@@ -288,19 +314,14 @@ std::string REHex::format_size(off_t size_bytes, SizeUnit unit)
 			else                                                                goto B;
 	};
 	
-	#if 0
-	snprintf(size_s, sizeof(size_s), "%zd.%02d %s",
-		(size_bytes / unit_div),
-		(int)(abs(((size_bytes % unit_div) * 100) / unit_div)),
-		unit_sym);
-	snprintf(size_s, sizeof(size_s), "%s%s%02d %s",
-		wxNumberFormatter::ToString(size_bytes / unit_div).mb_str().data(),
-		wxString(wxNumberFormatter::GetDecimalSeparator()).mb_str().data(),
-		(int)(abs(((size_bytes % unit_div) * 100) / unit_div)),
-		unit_sym);
-	#endif
+	std::string str = (wxNumberFormatter::ToString(((double)(size_bytes) / (double)(unit_div)), 2) + " " + unit_sym).ToStdString();
 	
-	return (wxNumberFormatter::ToString(((double)(size_bytes) / (double)(unit_div)), 2) + " " + unit_sym).ToStdString();
+	if(prepend_bytes)
+	{
+		str = fmt_bytes() + ", " + str;
+	}
+	
+	return str;
 }
 
 class GenuineImmitationMouseCapture
@@ -393,36 +414,36 @@ void REHex::fake_broken_mouse_capture(wxWindow *window)
 	new GenuineImmitationMouseCapture(window);
 }
 
-std::string REHex::document_save_as_dialog(wxWindow *modal_parent, Document *document)
+wxFileName REHex::show_file_dialog(wxWindow *parent, const wxString &message, const Document *dir_document, bool file_document, const wxString &wildcard, long style)
 {
-	std::string dir, name;
-	std::string doc_filename = document->get_filename();
-	
-	if(doc_filename != "")
+	wxString dir = wxGetApp().get_last_directory();
+	wxString name = "";
+
+	if(dir_document != NULL)
 	{
-		wxFileName wxfn(doc_filename);
-		wxfn.MakeAbsolute();
-		
-		dir  = wxfn.GetPath();
-		name = wxfn.GetFullName();
-	}
-	else{
-		dir  = wxGetApp().get_last_directory();
-		name = "";
+		FileName doc_filename = dir_document->get_filename();
+	
+		if(doc_filename.IsOk())
+		{
+			wxFileName wxfn(doc_filename.GetFullPath());
+			wxfn.MakeAbsolute();
+			
+			dir  = wxfn.GetPath();
+
+			if(file_document)
+			{
+				name = wxfn.GetFullName();
+			}
+		}
 	}
 	
-	wxFileDialog saveFileDialog(modal_parent, "Save As", dir, name, "", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
-	if(saveFileDialog.ShowModal() == wxID_CANCEL)
-		return "";
+	wxFileDialog file_dialog(parent, message, dir, name, wildcard, style);
+	if(file_dialog.ShowModal() == wxID_CANCEL)
+		return wxFileName();
 	
-	std::string filename = saveFileDialog.GetPath().ToStdString();
-	
-	{
-		wxFileName wxfn(filename);
-		wxString dirname = wxfn.GetPath();
-		
-		wxGetApp().set_last_directory(dirname.ToStdString());
-	}
+	wxFileName filename(file_dialog.GetPath());
+
+	wxGetApp().set_last_directory(filename.GetPath().ToStdString());
 	
 	return filename;
 }
@@ -596,11 +617,6 @@ REHex::CarryBits REHex::memcpy_right(void *dst, const void *src, size_t n, int s
 	}
 	
 	return CarryBits(((*src_p & mask_b) << lshift), (mask_b << lshift));
-}
-
-template<> REHex::BitOffset REHex::add_clamp_overflow(BitOffset a, BitOffset b, bool *overflow)
-{
-	return _add_clamp_overflow(a, b, overflow, BitOffset::MIN, BitOffset::MAX, BitOffset::ZERO);
 }
 
 json_t *REHex::colour_to_json(const wxColour &colour)

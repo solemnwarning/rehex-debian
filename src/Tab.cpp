@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <exception>
 #include <inttypes.h>
+#include <memory>
 #include <stack>
 #include <tuple>
 #include <vector>
@@ -70,7 +71,7 @@ BEGIN_EVENT_TABLE(REHex::Tab, wxPanel)
 	EVT_COMMAND(wxID_ANY, REHex::DATA_RIGHT_CLICK, REHex::Tab::OnDataRightClick)
 END_EVENT_TABLE()
 
-REHex::Tab::Tab(wxWindow *parent):
+REHex::Tab::Tab(wxWindow *parent, wxConfigBase *view):
 	wxPanel(parent),
 	doc(SharedDocumentPointer::make()),
 	inline_comment_mode(ICM_FULL_INDENT),
@@ -125,14 +126,14 @@ REHex::Tab::Tab(wxWindow *parent):
 	
 	repopulate_regions();
 	
-	init_default_doc_view();
+	init_default_doc_view(view);
 	doc_ctrl->set_insert_mode(true);
 	
 	wxBoxSizer *sizer = new wxBoxSizer(wxHORIZONTAL);
 	sizer->Add(tool_dock, 1, wxEXPAND);
 	SetSizerAndFit(sizer);
 	
-	init_default_tools();
+	init_default_tools(view);
 	
 	wxGetApp().Bind(BULK_UPDATES_FROZEN, &REHex::Tab::OnBulkUpdatesFrozen, this);
 	wxGetApp().Bind(BULK_UPDATES_THAWED, &REHex::Tab::OnBulkUpdatesThawed, this);
@@ -143,7 +144,7 @@ REHex::Tab::Tab(wxWindow *parent):
 	});
 }
 
-REHex::Tab::Tab(wxWindow *parent, SharedDocumentPointer &document):
+REHex::Tab::Tab(wxWindow *parent, SharedDocumentPointer &document, wxConfigBase *view):
 	wxPanel(parent),
 	doc(document),
 	inline_comment_mode(ICM_FULL_INDENT),
@@ -198,13 +199,13 @@ REHex::Tab::Tab(wxWindow *parent, SharedDocumentPointer &document):
 	
 	repopulate_regions();
 	
-	init_default_doc_view();
+	init_default_doc_view(view);
 	
 	wxBoxSizer *sizer = new wxBoxSizer(wxHORIZONTAL);
 	sizer->Add(tool_dock, 1, wxEXPAND);
 	SetSizerAndFit(sizer);
 	
-	init_default_tools();
+	init_default_tools(view);
 	
 	wxGetApp().Bind(BULK_UPDATES_FROZEN, &REHex::Tab::OnBulkUpdatesFrozen, this);
 	wxGetApp().Bind(BULK_UPDATES_THAWED, &REHex::Tab::OnBulkUpdatesThawed, this);
@@ -319,11 +320,8 @@ void REHex::Tab::set_parent_window_active(bool parent_window_active)
 	}
 }
 
-void REHex::Tab::save_view(wxConfig *config)
+void REHex::Tab::save_view(wxConfigBase *config)
 {
-	// Ensure we are in the correct node
-	config->SetPath("/default-view/");
-	
 	config->Write("bytes-per-line", doc_ctrl->get_bytes_per_line());
 	config->Write("bytes-per-group", doc_ctrl->get_bytes_per_group());
 	config->Write("show-offsets", doc_ctrl->get_show_offsets());
@@ -1404,7 +1402,7 @@ void REHex::Tab::file_deleted_dialog()
 	
 	wxMessageDialog confirm(
 		this,
-		(wxString("The file ") + doc->get_filename() + " has been deleted from disk."),
+		(wxString("The file ") + doc->get_filename().GetFullPath().ToStdString() + " has been deleted from disk."),
 		"File deleted",
 		(wxYES_NO | wxCANCEL | wxCENTER));
 	
@@ -1430,8 +1428,8 @@ void REHex::Tab::file_deleted_dialog()
 		
 		case wxID_NO:
 		{
-			std::string new_filename = document_save_as_dialog(this, doc);
-			if(new_filename == "")
+			wxFileName new_filename = show_file_dialog(this, "Save As", doc, true, "", (wxFD_SAVE | wxFD_OVERWRITE_PROMPT));
+			if(!(new_filename.IsOk()))
 			{
 				/* Cancelled. */
 				return;
@@ -1478,7 +1476,7 @@ void REHex::Tab::file_modified_dialog()
 	{
 		wxMessageDialog confirm(
 			this,
-			(wxString("The file ") + doc->get_filename() + " has been modified externally AND in the editor.\n"
+			(wxString("The file ") + doc->get_filename().GetFullPath().ToStdString() + " has been modified externally AND in the editor.\n"
 				+ "DISCARD YOUR CHANGES and reload the file?"),
 			"File modified",
 			(wxYES_NO | wxICON_EXCLAMATION | wxCENTER));
@@ -1547,31 +1545,35 @@ void REHex::Tab::OnBulkUpdatesThawed(wxCommandEvent &event)
 	event.Skip();
 }
 
-void REHex::Tab::init_default_doc_view()
+void REHex::Tab::init_default_doc_view(wxConfigBase *view)
 {
-	wxConfig *config = wxGetApp().config;
-	config->SetPath("/default-view/");
+	std::unique_ptr<wxConfigPathChanger> pc;
+	if(view == NULL)
+	{
+		view = wxGetApp().config;
+		pc.reset(new wxConfigPathChanger(view, "/default-view/"));
+	}
 	
-	doc_ctrl->set_bytes_per_line(             config->ReadLong("bytes-per-line",             doc_ctrl->get_bytes_per_line()));
-	doc_ctrl->set_bytes_per_group(            config->Read    ("bytes-per-group",            doc_ctrl->get_bytes_per_group()));
-	doc_ctrl->set_show_offsets(               config->ReadBool("show-offsets",               doc_ctrl->get_show_offsets()));
-	doc_ctrl->set_show_ascii(                 config->ReadBool("show-ascii",                 doc_ctrl->get_show_ascii()));
-	doc_ctrl->set_highlight_selection_match(  config->ReadBool("highlight-selection-match",  doc_ctrl->get_highlight_selection_match()));
+	doc_ctrl->set_bytes_per_line(             view->ReadLong("bytes-per-line",             doc_ctrl->get_bytes_per_line()));
+	doc_ctrl->set_bytes_per_group(            view->Read    ("bytes-per-group",            doc_ctrl->get_bytes_per_group()));
+	doc_ctrl->set_show_offsets(               view->ReadBool("show-offsets",               doc_ctrl->get_show_offsets()));
+	doc_ctrl->set_show_ascii(                 view->ReadBool("show-ascii",                 doc_ctrl->get_show_ascii()));
+	doc_ctrl->set_highlight_selection_match(  view->ReadBool("highlight-selection-match",  doc_ctrl->get_highlight_selection_match()));
 	
-	int inline_comments = config->Read("inline-comments", (int)(inline_comment_mode));
+	int inline_comments = view->Read("inline-comments", (int)(inline_comment_mode));
 	if(inline_comments >= 0 && inline_comments <= ICM_MAX)
 	{
 		inline_comment_mode = (InlineCommentMode)(inline_comments);
 		repopulate_regions();
 	}
 	
-	int offset_display_base = config->Read("offset-display-base", (int)(doc_ctrl->get_offset_display_base()));
+	int offset_display_base = view->Read("offset-display-base", (int)(doc_ctrl->get_offset_display_base()));
 	if(offset_display_base >= OFFSET_BASE_MIN && offset_display_base <= OFFSET_BASE_MAX)
 	{
 		doc_ctrl->set_offset_display_base((OffsetBase)(offset_display_base));
 	}
 	
-	int dsm_type = config->Read("data-map-scrollbar-type", (int)(data_map_scrollbar_type));
+	int dsm_type = view->Read("data-map-scrollbar-type", (int)(data_map_scrollbar_type));
 	set_dsm_type((DataMapScrollbarType)(dsm_type));
 
 	int default_byte_colour_map = wxGetApp().settings->get_default_byte_colour_map();
@@ -1589,12 +1591,18 @@ void REHex::Tab::init_default_doc_view()
 	}
 }
 
-void REHex::Tab::init_default_tools()
+void REHex::Tab::init_default_tools(wxConfigBase *view)
 {
-	wxConfig *config = wxGetApp().config;
+	std::unique_ptr<wxConfigPathChanger> pc;
+	if(view == NULL)
+	{
+		view = wxGetApp().config;
+		pc.reset(new wxConfigPathChanger(view, "/default-view/"));
+	}
 	
-	wxConfigPathChanger scoped_path(config, "/default-view/tools/");
-	tool_dock->LoadTools(config, doc, doc_ctrl);
+	wxConfigPathChanger scoped_path(view, "tools/");
+	
+	tool_dock->LoadTools(view, doc, doc_ctrl);
 }
 
 void REHex::Tab::repopulate_regions()
@@ -1606,6 +1614,64 @@ void REHex::Tab::repopulate_regions()
 		repopulate_regions_pending = true;
 		return;
 	}
+	
+	DocumentCtrl::GenericDataRegion::RangeTextColourFunction text_colour_func = [this](BitOffset offset, BitOffset length)
+	{
+		const BitRangeMap<int> &highlights = doc->get_highlights();
+		
+		auto highlight = highlights.get_range(offset);
+		if(highlight != highlights.end())
+		{
+			const HighlightColourMap &highlight_colours = doc->get_highlight_colours();
+			
+			auto hc = highlight_colours.find(highlight->second);
+			if(hc != highlight_colours.end())
+			{
+				return TextColour(hc->second.secondary_colour, hc->second.primary_colour);
+			}
+		}
+		
+		DirtyByteDisplayMode dbd = wxGetApp().settings->get_dirty_byte_display_mode();
+		switch(dbd)
+		{
+			case DirtyByteDisplayMode::NORMAL:
+				break;
+				
+			case DirtyByteDisplayMode::COLOURED_UNLESS_BCM:
+				if(doc_ctrl->get_byte_colour_map() != nullptr)
+				{
+					break;
+				}
+				
+			case DirtyByteDisplayMode::COLOURED:
+				if(doc->is_range_dirty(offset, length))
+				{
+					return TextColour(
+						(*active_palette)[Palette::PAL_DIRTY_TEXT_FG],
+						(*active_palette)[Palette::PAL_DIRTY_TEXT_BG]);
+				}
+				
+				break;
+				
+			case DirtyByteDisplayMode::INVERTED_UNLESS_BCM:
+				if(doc_ctrl->get_byte_colour_map() != nullptr)
+				{
+					break;
+				}
+				
+			case DirtyByteDisplayMode::INVERTED:
+				if(doc->is_range_dirty(offset, length))
+				{
+					return TextColour(
+						(*active_palette)[Palette::PAL_DIRTY_TEXT_BG],
+						(*active_palette)[Palette::PAL_DIRTY_TEXT_FG]);
+				}
+				
+				break;
+		}
+		
+		return TextColour::INVALID();
+	};
 	
 	std::vector<DocumentCtrl::Region*> regions;
 	
@@ -1631,7 +1697,7 @@ void REHex::Tab::repopulate_regions()
 				off_t virt_offset_base = i->first.offset;
 				off_t length = i->first.length;
 				
-				std::vector<DocumentCtrl::Region*> v_regions = compute_regions(doc, real_offset_base, virt_offset_base, length, inline_comment_mode);
+				std::vector<DocumentCtrl::Region*> v_regions = compute_regions(doc, real_offset_base, virt_offset_base, length, inline_comment_mode, text_colour_func);
 				regions.insert(regions.end(), v_regions.begin(), v_regions.end());
 			}
 		}
@@ -1642,23 +1708,23 @@ void REHex::Tab::repopulate_regions()
 		
 		PROFILE_INNER_BLOCK("prepare regions (file)");
 		
-		std::vector<DocumentCtrl::Region*> file_regions = compute_regions(doc, 0, 0, doc->buffer_length(), inline_comment_mode);
+		std::vector<DocumentCtrl::Region*> file_regions = compute_regions(doc, 0, 0, doc->buffer_length(), inline_comment_mode, text_colour_func);
 		
 		if(file_regions.empty())
 		{
 			assert(doc->buffer_length() == 0);
 			
 			/* Empty buffers need a data region too! */
-			file_regions.push_back(new DocumentCtrl::DataRegionDocHighlight(doc, 0, 0, 0));
+			file_regions.push_back(new DocumentCtrl::DataRegion(doc, 0, 0, 0, text_colour_func));
 		}
-		else if(dynamic_cast<DocumentCtrl::DataRegionDocHighlight*>(file_regions.back()) == NULL)
+		else if(dynamic_cast<DocumentCtrl::DataRegion*>(file_regions.back()) == NULL)
 		{
-			/* End region isn't a DataRegionDocHighlight - means its a comment or a custom
-			 * data region type. Push one on the end so there's somewhere to put the cursor to
-			 * insert more data at the end.
+			/* End region isn't a DataRegion - means its a comment or a custom data region type.
+			 * Push one on the end so there's somewhere to put the cursor to insert more data at
+			 * the end.
 			*/
 			
-			file_regions.push_back(new DocumentCtrl::DataRegionDocHighlight(doc, doc->buffer_length(), 0, doc->buffer_length()));
+			file_regions.push_back(new DocumentCtrl::DataRegion(doc, doc->buffer_length(), 0, doc->buffer_length(), text_colour_func));
 		}
 		
 		regions.insert(regions.end(), file_regions.begin(), file_regions.end());
@@ -1691,7 +1757,7 @@ void REHex::Tab::repopulate_regions_thaw()
 	}
 }
 
-std::vector<REHex::DocumentCtrl::Region*> REHex::Tab::compute_regions(SharedDocumentPointer doc, BitOffset real_offset_base, BitOffset virt_offset_base, BitOffset length, InlineCommentMode inline_comment_mode)
+std::vector<REHex::DocumentCtrl::Region*> REHex::Tab::compute_regions(SharedDocumentPointer doc, BitOffset real_offset_base, BitOffset virt_offset_base, BitOffset length, InlineCommentMode inline_comment_mode, const DocumentCtrl::GenericDataRegion::RangeTextColourFunction &text_colour_func)
 {
 	auto &comments = doc->get_comments();
 	auto &types = doc->get_data_types();
@@ -1820,7 +1886,7 @@ std::vector<REHex::DocumentCtrl::Region*> REHex::Tab::compute_regions(SharedDocu
 			
 			assert(dr_length > BitOffset::ZERO);
 			
-			regions.push_back(dt->region_factory(doc, next_data, dr_length, next_virt));
+			regions.push_back(dt->region_factory(doc, next_data, dr_length, next_virt, text_colour_func));
 		}
 		else{
 			/* DataRegion only allows whole-byte lengths, so if we have any spare bits
@@ -1829,7 +1895,7 @@ std::vector<REHex::DocumentCtrl::Region*> REHex::Tab::compute_regions(SharedDocu
 			
 			if(dr_length < BitOffset(1, 0))
 			{
-				regions.push_back(new BitArrayRegion(doc, next_data, dr_length, next_virt));
+				regions.push_back(new BitArrayRegion(doc, next_data, dr_length, next_virt, text_colour_func));
 			}
 			else{
 				if(!dr_length.byte_aligned())
@@ -1837,7 +1903,7 @@ std::vector<REHex::DocumentCtrl::Region*> REHex::Tab::compute_regions(SharedDocu
 					dr_length = BitOffset(dr_length.byte(), 0);
 				}
 				
-				regions.push_back(new DocumentCtrl::DataRegionDocHighlight(doc, next_data, dr_length, next_virt));
+				regions.push_back(new DocumentCtrl::DataRegion(doc, next_data, dr_length, next_virt, text_colour_func));
 			}
 		}
 		

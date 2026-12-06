@@ -25,6 +25,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <list>
+#include <portable_endian.h>
 #include <stdexcept>
 #include <stdio.h>
 #include <string>
@@ -42,6 +43,8 @@
 
 #include "App.hpp"
 #include "buffer.hpp"
+#include "FileReader.hpp"
+#include "FileWriter.hpp"
 #include "MacFileName.hpp"
 #include "profile.hpp"
 #include "win32lib.hpp"
@@ -130,6 +133,14 @@ REHex::Buffer::BlockPtr REHex::Buffer::load_block(Block *block)
 		if(block->virt_length > 0)
 		{
 			HandlePtr fh = acquire_read_handle();
+			if(!fh)
+			{
+				/* This can only be hit if we have been deserialised from a previous instance and
+				 * the backing file has been deleted (or is otherwise inaccessible).
+				*/
+
+				throw std::runtime_error("Read error: unable to access file");
+			}
 			
 			if(fseeko(fh, block->real_offset, SEEK_SET) != 0)
 			{
@@ -186,6 +197,11 @@ REHex::Buffer::HandlePtr REHex::Buffer::acquire_read_handle()
 	Handle *handles_end = handles + MAX_READ_HANDLES;
 	
 	std::unique_lock<std::mutex> hm_guard(handles_mutex);
+
+	if(handles[0].fh == NULL)
+	{
+		return HandlePtr();
+	}
 	
 	/* See if there is a free handle in the pool... */
 	
@@ -202,7 +218,7 @@ REHex::Buffer::HandlePtr REHex::Buffer::acquire_read_handle()
 	{
 		assert(handles[0].fh != NULL);
 		
-		handle->fh = reopen_file(handles[0].fh, filename);
+		handle->fh = reopen_file(handles[0].fh, filename.GetFullPath().ToStdString());
 		if(handle->fh != NULL)
 		{
 			/* We successfuly opened a new handle to the file. */
@@ -284,10 +300,10 @@ bool REHex::Buffer::_same_file(FILE *file1, const std::string &name1, FILE *file
 	return file1 == file2;
 }
 
-REHex::Buffer::Buffer():
+REHex::Buffer::Buffer(off_t block_size):
 	_file_deleted(false),
 	_file_modified(false),
-	block_size(DEFAULT_BLOCK_SIZE)
+	block_size(block_size)
 {
 	blocks.push_back(Block(0,0));
 	blocks.back().state = Block::DIRTY;
@@ -295,7 +311,7 @@ REHex::Buffer::Buffer():
 	timer.Bind(wxEVT_TIMER, &REHex::Buffer::OnTimerTick, this);
 }
 
-REHex::Buffer::Buffer(const std::string &filename, off_t block_size):
+REHex::Buffer::Buffer(const FileName &filename, off_t block_size):
 	filename(filename),
 	_file_deleted(false),
 	_file_modified(false),
@@ -303,7 +319,7 @@ REHex::Buffer::Buffer(const std::string &filename, off_t block_size):
 {
 	timer.Bind(wxEVT_TIMER, &REHex::Buffer::OnTimerTick, this);
 	
-	handles[0].fh = fopen(filename.c_str(), "rb");
+	handles[0].fh = fopen(filename.GetFullPath().c_str(), "rb");
 	if(handles[0].fh == NULL)
 	{
 		throw std::runtime_error(std::string("Could not open file: ") + strerror(errno));
@@ -319,14 +335,6 @@ REHex::Buffer::Buffer(const std::string &filename, off_t block_size):
 	reload();
 }
 
-#ifdef __APPLE__
-REHex::Buffer::Buffer(MacFileName &&filename, off_t block_size):
-	Buffer(filename.GetFileName().GetFullPath().ToStdString())
-{
-	file_access_guard = std::move(filename);
-}
-#endif
-
 REHex::Buffer::~Buffer()
 {
 	close_handles();
@@ -337,7 +345,7 @@ void REHex::Buffer::reload()
 	std::unique_lock<shared_mutex> l(general_lock);
 	
 	/* Re-open file (in case file has been replaced) */
-	FILE *inode_fh = fopen(filename.c_str(), "rb");
+	FILE *inode_fh = fopen(filename.GetFullPath().c_str(), "rb");
 	if(inode_fh == NULL)
 	{
 		throw std::runtime_error(std::string("Could not open file: ") + strerror(errno));
@@ -379,7 +387,7 @@ void REHex::Buffer::_reinit_blocks(off_t file_length)
 {
 	_file_deleted  = false;
 	_file_modified = false;
-	last_mtime     = _get_file_mtime(handles[0].fh, filename);
+	last_mtime     = _get_file_mtime(handles[0].fh, filename.GetFullPath().ToStdString());
 	
 	/* Clear any existing blocks and references. */
 	
@@ -404,7 +412,7 @@ void REHex::Buffer::write_inplace()
 	write_inplace(filename);
 }
 
-void REHex::Buffer::write_inplace(const std::string &filename)
+void REHex::Buffer::write_inplace(const FileName &filename)
 {
 	std::unique_lock<shared_mutex> l(general_lock);
 	
@@ -413,9 +421,9 @@ void REHex::Buffer::write_inplace(const std::string &filename)
 	 * us write at arbitrary positions.
 	*/
 	#ifdef _WIN32
-	int fd = open(filename.c_str(), (O_RDWR | O_CREAT | O_NOCTTY | _O_BINARY), 0666);
+	int fd = open(filename.GetFullPath().c_str(), (O_RDWR | O_CREAT | O_NOCTTY | _O_BINARY), 0666);
 	#else
-	int fd = open(filename.c_str(), (O_RDWR | O_CREAT | O_NOCTTY), 0666);
+	int fd = open(filename.GetFullPath().c_str(), (O_RDWR | O_CREAT | O_NOCTTY), 0666);
 	#endif
 	if(fd == -1)
 	{
@@ -481,7 +489,7 @@ void REHex::Buffer::write_inplace(const std::string &filename)
 	}
 	
 	/* Are we updating the file we originally read data in from? */
-	bool updating_file = (handles[0].fh != NULL && _same_file(handles[0].fh, this->filename, wfh, filename));
+	bool updating_file = (handles[0].fh != NULL && _same_file(handles[0].fh, this->filename.GetFullPath().ToStdString(), wfh, filename.GetFullPath().ToStdString()));
 	
 	std::list<Block*> pending;
 	for(auto b = blocks.begin(); b != blocks.end(); ++b)
@@ -591,7 +599,7 @@ void REHex::Buffer::write_inplace(const std::string &filename)
 	{
 		_file_deleted  = false;
 		_file_modified = false;
-		last_mtime     = _get_file_mtime(handles[0].fh, filename);
+		last_mtime     = _get_file_mtime(handles[0].fh, filename.GetFullPath().ToStdString());
 		
 		while(last_accessed_blocks.size() > MAX_CLEAN_BLOCKS)
 		{
@@ -651,6 +659,209 @@ void REHex::Buffer::write_copy(const std::string &filename)
 	}
 	
 	fclose(out);
+}
+
+void REHex::Buffer::serialise(FileWriter *file)
+{
+	std::unique_lock<shared_mutex> l(general_lock);
+	
+	if(filename.IsOk())
+	{
+		wxFileName wxfn(filename.GetFullPath());
+		wxfn.MakeAbsolute();
+		
+		wxfn.MakeRelativeTo(file->get_filename().GetPath());
+		
+		wxCharBuffer path = wxfn.GetFullPath().ToUTF8();
+		file->write_tlv("FNAM", path.data(), path.length());
+
+#ifdef REHEX_MACFILENAME_ENABLE_SS_BOOKMARKS
+		wxCharBuffer bookmark;
+		try {
+			bookmark = filename.CreateBookmark().ToUTF8();
+		}
+		catch(const std::exception &e)
+		{
+			wxGetApp().printf_error("Unable to create bookmark for %s (%s), file may not be accessible after restart\n", filename.GetFullPath().mb_str().data(), e.what());
+		}
+		
+		if(bookmark.data() != NULL)
+		{
+			file->write_tlv("BMRK", bookmark.data(), bookmark.length());
+		}
+#endif
+	}
+	
+	file->write_tlv("MTIM", [&]()
+	{
+		file->write<int64_t>(htole64(last_mtime.tv_sec));
+		file->write<int32_t>(htole32(last_mtime.tv_nsec));
+	});
+	
+	if(_file_deleted)
+	{
+		file->write_tlv("FDEL", NULL, 0);
+	}
+	else if(_file_modified)
+	{
+		file->write_tlv("FMOD", NULL, 0);
+	}
+	
+	for(auto b = blocks.begin(); b != blocks.end(); ++b)
+	{
+		file->write_tlv("BLCK", [&]()
+		{
+			file->write<int64_t>(htole64(b->real_offset));
+			file->write<int32_t>(htole32(b->virt_length));
+		});
+	}
+	
+	for(auto b = blocks.begin(); b != blocks.end(); ++b)
+	{
+		if(b->state == Block::State::DIRTY)
+		{
+			file->write_tlv("DBLK", [&]()
+			{
+				file->write<int64_t>(htole64(b->virt_offset));
+				file->write(b->data.data(), b->virt_length);
+			});
+		}
+	}
+}
+
+std::unique_ptr<REHex::Buffer> REHex::Buffer::deserialise(FileReader *file)
+{
+	std::unique_ptr<Buffer> buffer;
+	buffer.reset(new Buffer());
+	
+	buffer->blocks.clear();
+	
+	int64_t next_virt_off = 0;
+	
+	while(file->read_tlv([&](const FourCC &type, uint32_t length)
+	{
+		if(type == "FNAM")
+		{
+			std::vector<char> buf(length);
+			file->read(buf.data(), length, length);
+			
+			wxFileName wxfn(wxString::FromUTF8(buf.data(), length));
+			
+			if(wxfn.IsRelative())
+			{
+				wxfn = wxFileName(file->get_filename()).GetPathWithSep() + wxfn.GetFullPath();
+			}
+
+			buffer->filename = wxfn;
+		}
+#ifdef REHEX_MACFILENAME_ENABLE_SS_BOOKMARKS
+		else if(type == "BMRK")
+		{
+			std::vector<char> buf(length);
+			file->read(buf.data(), length, length);
+			
+			wxString bookmark = wxString::FromUTF8(buf.data(), length);
+
+			try {
+				buffer->filename = MacFileName::CreateFromBookmark(bookmark);
+			}
+			catch(const std::exception &e)
+			{
+				wxGetApp().printf_error("Unable to restore bookmark (%s), file may not be accessible\n", e.what());
+			}
+		}
+#endif
+		else if(type == "MTIM")
+		{
+			buffer->last_mtime.tv_sec = le64toh(file->read<int64_t>());
+			buffer->last_mtime.tv_nsec = le32toh(file->read<int32_t>());
+		}
+		else if(type == "FDEL")
+		{
+			buffer->_file_deleted = true;
+		}
+		else if(type == "FMOD")
+		{
+			buffer->_file_modified = true;
+		}
+		else if(type == "BLCK")
+		{
+			int64_t real_offset = le64toh(file->read<int64_t>());
+			int32_t virt_length = le32toh(file->read<int32_t>());
+			
+			Block block(next_virt_off, virt_length);
+			block.real_offset = real_offset;
+			
+			buffer->blocks.emplace_back(std::move(block));
+			next_virt_off += virt_length;
+		}
+		else if(type == "DBLK")
+		{
+			int64_t virt_offset = le64toh(file->read<int64_t>());
+			int64_t virt_length = length - 8;
+
+			Block *block;
+			if((virt_offset + virt_length) == buffer->_length())
+			{
+				block = &(buffer->blocks.back());
+			}
+			else{
+				block = buffer->_block_by_virt_offset(virt_offset);
+			}
+
+			if(block == NULL || block->virt_offset != virt_offset || block->virt_length != virt_length)
+			{
+				throw std::runtime_error("Error deserialising Buffer: Invalid dirty block");
+			}
+			
+			block->data.resize(virt_length);
+			file->read(block->data.data(), virt_length, virt_length);
+			
+			block->state = Block::State::DIRTY;
+		}
+	})) {}
+	
+	if(buffer->blocks.empty())
+	{
+		throw std::runtime_error("Error deserialising Buffer: No blocks found");
+	}
+	
+	if(buffer->filename.IsOk() && !(buffer->_file_deleted))
+	{
+		FILE *inode_fh = fopen(buffer->filename.GetFullPath().c_str(), "rb");
+		if(inode_fh == NULL)
+		{
+			buffer->_file_deleted = true;
+			return buffer;
+		}
+		
+		struct stat st;
+		if(fstat(fileno(inode_fh), &st) == 0 && !S_ISREG(st.st_mode) && !S_ISBLK(st.st_mode))
+		{
+			fclose(inode_fh);
+			
+			buffer->_file_deleted = true;
+			return buffer;
+		}
+		
+		buffer->handles[0].fh = inode_fh;
+		
+		if(!(buffer->_file_modified))
+		{
+			FileTime current_mtime = _get_file_mtime(inode_fh, buffer->filename.GetFullPath().ToStdString());
+			
+			if(current_mtime == buffer->last_mtime)
+			{
+				/* File not modified - check again later. */
+				buffer->timer.Start(FILE_CHECK_INTERVAL_MS, wxTIMER_ONE_SHOT);
+			}
+			else{
+				buffer->_file_modified = true;
+			}
+		}
+	}
+	
+	return buffer;
 }
 
 off_t REHex::Buffer::length()
@@ -1041,11 +1252,13 @@ void REHex::Buffer::OnTimerTick(wxTimerEvent &event)
 	assert(handles[0].fh != NULL);
 	assert(!_file_deleted);
 	assert(!_file_modified);
+
+	wxString full_path = filename.GetFullPath();
 	
-	FILE *inode_fh = fopen(filename.c_str(), "rb");
+	FILE *inode_fh = fopen(full_path.c_str(), "rb");
 	if(inode_fh != NULL)
 	{
-		_file_deleted = !_same_file(handles[0].fh, filename, inode_fh, filename);
+		_file_deleted = !_same_file(handles[0].fh, full_path.ToStdString(), inode_fh, full_path.ToStdString());
 	}
 	else{
 		/* Assume file has been deleted if we can't open it. */
@@ -1065,7 +1278,7 @@ void REHex::Buffer::OnTimerTick(wxTimerEvent &event)
 		return;
 	}
 	
-	FileTime inode_mtime = _get_file_mtime(inode_fh, filename);
+	FileTime inode_mtime = _get_file_mtime(inode_fh, filename.GetFullPath().ToStdString());
 	fclose(inode_fh);
 	
 	if(inode_mtime != last_mtime)
@@ -1090,6 +1303,11 @@ bool REHex::Buffer::file_deleted() const
 bool REHex::Buffer::file_modified() const
 {
 	return _file_modified;
+}
+
+REHex::FileName REHex::Buffer::get_filename() const
+{
+	return filename;
 }
 
 REHex::Buffer::Block::Block(off_t offset, off_t length):
@@ -1183,6 +1401,10 @@ bool REHex::Buffer::FileTime::operator!=(const FileTime &rhs) const
 	return tv_sec != rhs.tv_sec || tv_nsec != rhs.tv_nsec;
 }
 
+REHex::Buffer::HandlePtr::HandlePtr():
+	buffer(NULL),
+	handle(NULL) {}
+
 REHex::Buffer::HandlePtr::HandlePtr(Buffer *buffer, Handle *handle, const std::unique_lock<std::mutex> &hm_guard):
 	buffer(buffer),
 	handle(handle)
@@ -1237,6 +1459,11 @@ REHex::Buffer::HandlePtr &REHex::Buffer::HandlePtr::operator=(HandlePtr &&hp)
 REHex::Buffer::HandlePtr::operator FILE*() const
 {
 	return handle->fh;
+}
+
+REHex::Buffer::HandlePtr::operator bool() const
+{
+	return handle != NULL;
 }
 
 REHex::Buffer::BlockPtr::BlockPtr(Buffer *buffer, Block *block):

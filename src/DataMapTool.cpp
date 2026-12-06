@@ -1,5 +1,5 @@
 /* Reverse Engineer's Hex Editor
- * Copyright (C) 2020-2025 Daniel Collins <solemnwarning@solemnwarning.net>
+ * Copyright (C) 2020-2026 Daniel Collins <solemnwarning@solemnwarning.net>
  *
  * This program is free software; you can redistribute it and/or modify it
  * under the terms of the GNU General Public License version 2 as published by
@@ -156,12 +156,12 @@ REHex::ToolPanel::Shape REHex::DataMapTool::shape() const
 	return ToolPanel::TPS_TALL;
 }
 
-void REHex::DataMapTool::save_state(wxConfig *config) const
+void REHex::DataMapTool::save_state(wxConfigBase *config) const
 {
 	// TODO
 }
 
-void REHex::DataMapTool::load_state(wxConfig *config)
+void REHex::DataMapTool::load_state(wxConfigBase *config)
 {
 	// TODO
 }
@@ -367,7 +367,7 @@ void REHex::DataMapTool::update_tip(const wxPoint &bitmap_mouse_point)
 		wxString tip_text = format_offset(cursor_off, document_ctrl->get_offset_display_base()) + "\n"
 			+ format_offset(elem_first_off, document_ctrl->get_offset_display_base()) + " - "
 			+ format_offset(elem_last_off, document_ctrl->get_offset_display_base())
-			+ " (" + format_size(dm_it->first.length.byte()) + ")\n"
+			+ " (" + format_size(dm_it->first.length.byte(), document_ctrl->get_offset_display_base()) + ")\n"
 			+ dm_it->second.description;
 		
 		if(m_tip_window != NULL)

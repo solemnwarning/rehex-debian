@@ -1,5 +1,5 @@
 /* Reverse Engineer's Hex Editor
- * Copyright (C) 2022-2025 Daniel Collins <solemnwarning@solemnwarning.net>
+ * Copyright (C) 2022-2026 Daniel Collins <solemnwarning@solemnwarning.net>
  *
  * This program is free software; you can redistribute it and/or modify it
  * under the terms of the GNU General Public License version 2 as published by
@@ -18,12 +18,16 @@
 #ifndef REHEX_TESTUTIL_HPP
 #define REHEX_TESTUTIL_HPP
 
+#include <condition_variable>
 #include <functional>
 #include <jansson.h>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 #include <wx/frame.h>
+
+#include "../src/ThreadPool.hpp"
 
 #ifdef _WIN32
 #define CONFIG_EOL "\r\n"
@@ -47,6 +51,14 @@ bool run_wx_until(const std::function<bool()> &predicate, unsigned int timeout_m
 void write_file(const std::string &filename, const std::vector<unsigned char>& data);
 void write_file(const std::string &filename, const void *data, size_t size);
 std::vector<unsigned char> read_file(const std::string &filename);
+
+/**
+ * @brief Obtain a reproducible sequence of psuedorandom bytes.
+ *
+ * @param offset  Offset into the sequence to start reading from.
+ * @param length  Number of bytes to read.
+*/
+std::vector<unsigned char> data_pattern(size_t offset, size_t length);
 
 class TempFilename
 {
@@ -129,5 +141,27 @@ class AutoFrame
 
 /* Used by Google Test to print out JSON data. */
 std::ostream& operator<<(std::ostream& os, const AutoJSON &json);
+
+/**
+ * @brief Utility class to jam up a ThreadPool so nothing else can run.
+*/
+class ThreadPoolJammer
+{
+	public:
+		ThreadPoolJammer(REHex::ThreadPool *pool);
+		~ThreadPoolJammer();
+		
+		void yield(int count);
+		
+	private:
+		std::mutex m_mutex;
+		std::condition_variable m_cv;
+		
+		bool m_exit;
+		int m_waiting;
+		int m_yield;
+		
+		REHex::ThreadPool::TaskHandle m_task;
+};
 
 #endif /* !REHEX_TESTUTIL_HPP */
