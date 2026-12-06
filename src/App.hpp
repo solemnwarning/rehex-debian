@@ -30,6 +30,7 @@
 #include <string>
 #include <vector>
 #include <wx/config.h>
+#include <wx/filename.h>
 #include <wx/filehistory.h>
 #include <wx/help.h>
 #include <wx/intl.h>
@@ -72,40 +73,6 @@ namespace REHex {
 			 * @brief Set the last directory browsed to in a load/save dialog.
 			*/
 			void set_last_directory(const std::string &last_directory);
-			
-			/**
-			 * @brief Get the current "font size adjustment" setting.
-			 *
-			 * The font size adjustment indicates how fonts in the application should
-			 * be scaled - the default setting is zero, positive values should make any
-			 * fonts increasingly larger and negative ones increasingly smaller.
-			*/
-			int get_font_size_adjustment() const;
-			
-			/**
-			 * @brief Set the "font size adjustment" setting.
-			 *
-			 * Replaces the "font size adjustment" setting and raises a
-			 * FontSizeAdjustmentEvent event.
-			 *
-			 * The font size adjustment indicates how fonts in the application should
-			 * be scaled - the default setting is zero, positive values should make any
-			 * fonts increasingly larger and negative ones increasingly smaller.
-			*/
-			void set_font_size_adjustment(int font_size_adjustment);
-			
-			/**
-			 * @brief Get the selected font face name.
-			*/
-			std::string get_font_name() const;
-			
-			/**
-			 * @brief Set the font face name.
-			 *
-			 * Updates the selected font face name and raises a FontSizeAdjustmentEvent
-			 * event, but only if the font is monospace.
-			*/
-			void set_font_name(const std::string &font_name);
 			
 			/**
 			 * @brief Get a list of directories to search for plugins.
@@ -225,6 +192,7 @@ namespace REHex {
 			void show_help_page(wxWindow *error_parent, const std::string &page_name);
 			#endif
 			
+			virtual bool Initialize(int& argc, wxChar **argv) override;
 			virtual bool OnInit() override;
 			virtual int OnExit() override;
 			virtual int OnRun() override;
@@ -255,11 +223,26 @@ namespace REHex {
 			*/
 			static bool is_wayland_session();
 			#endif
+
+			/**
+			 * @brief Get the directory where application state data should be stored.
+			*/
+			static std::string get_state_directory();
+
+			/**
+			 * @brief Get the path to the workspace that will be restored at startup.
+			*/
+			static wxFileName get_auto_workspace();
+
+			/**
+			 * @brief Load a workspace and restore all windows within.
+			 *
+			 * @return true if the workspace file was loaded successfully.
+			*/
+			bool load_workspace(const wxFileName &filename);
 			
 		private:
 			std::string last_directory;
-			int font_size_adjustment;
-			std::string font_name;
 			
 			MainWindow *window;
 			
@@ -272,6 +255,7 @@ namespace REHex {
 			void call_setup_hooks(SetupPhase phase);
 			
 			void OnTabDropped(DetachedPageEvent &event);
+			void OnEndSession(wxCloseEvent &event);
 			
 			IPCServer *ipc_server;
 			

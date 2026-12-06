@@ -1,5 +1,5 @@
 /* Reverse Engineer's Hex Editor
- * Copyright (C) 2022-2025 Daniel Collins <solemnwarning@solemnwarning.net>
+ * Copyright (C) 2022-2026 Daniel Collins <solemnwarning@solemnwarning.net>
  *
  * This program is free software; you can redistribute it and/or modify it
  * under the terms of the GNU General Public License version 2 as published by
@@ -19,6 +19,7 @@
 
 #include <chrono>
 #include <ostream>
+#include <random>
 #include <stdexcept>
 #include <stdio.h>
 #include <vector>
@@ -147,6 +148,24 @@ std::vector<unsigned char> read_file(const std::string &filename)
 	return data;
 }
 
+std::vector<unsigned char> data_pattern(size_t offset, size_t length)
+{
+	static std::minstd_rand rng(1234);
+	static std::vector<unsigned char> pool;
+
+	if(pool.size() < (offset + length))
+	{
+		pool.reserve(offset + length);
+
+		for(size_t i = pool.size(); i < (offset + length); ++i)
+		{
+			pool.push_back(rng() & 0xFF);
+		}
+	}
+
+	return std::vector<unsigned char>(std::next(pool.begin(), offset), std::next(pool.begin(), (offset + length)));
+}
+
 TempFilename::TempFilename()
 {
 	if(tmpnam(tmpfile) == NULL)
@@ -224,4 +243,74 @@ bool AutoJSON::operator==(const AutoJSON &rhs) const
 std::ostream& operator<<(std::ostream& os, const AutoJSON &json)
 {
 	return os << json.serialise();
+}
+
+ThreadPoolJammer::ThreadPoolJammer(REHex::ThreadPool *pool):
+	m_exit(false),
+	m_waiting(0),
+	m_yield(0)
+{
+	m_waiting = pool->num_threads();
+	
+	/* Create unlimited concurrency task to occupy all threads. */
+	
+	m_task = pool->queue_task([this]()
+	{
+		std::unique_lock<std::mutex> lock(m_mutex);
+		
+		assert(m_waiting > 0);
+		--m_waiting;
+		
+		m_cv.notify_all();
+		
+		m_cv.wait(lock, [this]()
+		{
+			return m_exit || m_yield > 0;
+		});
+		
+		if(m_yield)
+		{
+			++m_waiting;
+			--m_yield;
+			
+			m_cv.notify_all();
+			
+			return false;
+		}
+		else{
+			return true;
+		}
+	}, -1);
+	
+	/* Wait until threads are occupied. */
+	std::unique_lock<std::mutex> lock(m_mutex);
+	m_cv.wait(lock, [&]() { return m_waiting == 0; });
+}
+
+ThreadPoolJammer::~ThreadPoolJammer()
+{
+	{
+		std::unique_lock<std::mutex> lock(m_mutex);
+		m_exit = true;
+	}
+	
+	m_cv.notify_all();
+	
+	m_task.join();
+}
+
+void ThreadPoolJammer::yield(int count)
+{
+	assert(m_yield == 0);
+	
+	std::unique_lock<std::mutex> lock(m_mutex);
+	
+	m_yield = count;
+	
+	m_cv.notify_all();
+	
+	m_cv.wait(lock, [&]()
+	{
+		return m_yield == 0 && m_waiting == 0;
+	});
 }

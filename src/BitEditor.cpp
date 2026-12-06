@@ -1,5 +1,5 @@
 /* Reverse Engineer's Hex Editor
- * Copyright (C) 2023-2025 Daniel Collins <solemnwarning@solemnwarning.net>
+ * Copyright (C) 2023-2026 Daniel Collins <solemnwarning@solemnwarning.net>
  *
  * This program is free software; you can redistribute it and/or modify it
  * under the terms of the GNU General Public License version 2 as published by
@@ -222,13 +222,13 @@ REHex::ToolPanel::Shape REHex::BitEditor::shape() const
 	return ToolPanel::TPS_TALL;
 }
 
-void REHex::BitEditor::save_state(wxConfig *config) const
+void REHex::BitEditor::save_state(wxConfigBase *config) const
 {
 	bool big_endian = (endian->GetSelection() == 0);
 	config->Write("big-endian", big_endian);
 }
 
-void REHex::BitEditor::load_state(wxConfig *config)
+void REHex::BitEditor::load_state(wxConfigBase *config)
 {
 	bool big_endian = config->Read("big-endian", (endian->GetSelection() == 0));
 	if(big_endian)
@@ -297,7 +297,7 @@ void REHex::BitEditor::update()
 	uint64_t old_val = value + 1;
 	try {
 		int num_value_base = get_num_base();
-		old_val = num_value->GetValue<uint64_t>(0, std::numeric_limits<uint64_t>::max(), 0, num_value_base);
+		old_val = num_value->GetNumericValue<uint64_t>(0, std::numeric_limits<uint64_t>::max(), 0, num_value_base);
 	}
 	catch(const REHex::NumericTextCtrl::InputError&) {}
 	
@@ -516,7 +516,7 @@ void REHex::BitEditor::OnValueChange(wxCommandEvent &event)
 	
 	uint64_t new_value;
 	try {
-		new_value = num_value->GetValue<uint64_t>(0, max_value, 0, num_value_base);
+		new_value = num_value->GetNumericValue<uint64_t>(0, max_value, 0, num_value_base);
 	}
 	catch(const REHex::NumericTextCtrl::InputError &e)
 	{

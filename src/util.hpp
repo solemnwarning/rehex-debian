@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 #include <wx/config.h>
+#include <wx/filename.h>
 #include <wx/window.h>
 
 #include "BitOffset.hpp"
@@ -103,12 +104,12 @@ namespace REHex {
 	/**
 	 * @brief Format a size in bytes for display with the users selected units.
 	*/
-	std::string format_size(off_t size_bytes);
+	std::string format_size(off_t size_bytes, OffsetBase bytes_base);
 	
 	/**
 	 * @brief Format a size in bytes for display in a specific unit.
 	*/
-	std::string format_size(off_t size_bytes, SizeUnit unit);
+	std::string format_size(off_t size_bytes, SizeUnit unit, OffsetBase bytes_base);
 	
 	template<typename T> typename T::iterator const_iterator_to_iterator(typename T::const_iterator &const_iter, T &container)
 	{
@@ -129,7 +130,17 @@ namespace REHex {
 	
 	void fake_broken_mouse_capture(wxWindow *window);
 	
-	std::string document_save_as_dialog(wxWindow *modal_parent, Document *document);
+	/**
+	 * @brief Display a file picker dialog.
+	 *
+	 * @param parent         Parent window for modal dialog.
+	 * @param message        File picker message/title.
+	 * @param dir_document   If this Document has a backing file, default to its directory.
+	 * @param file_document  If true, also populate the default file name from the Document.
+	 * @param wildcard       File picker wildcard (see wxFileDialog).
+	 * @param style          Dialog style flags (see wxFileDialog).
+	*/
+	wxFileName show_file_dialog(wxWindow *parent, const wxString &message, const Document *dir_document, bool file_document, const wxString &wildcard, long style);
 	
 	struct CarryBits
 	{
@@ -225,160 +236,6 @@ namespace REHex {
 				return colour;
 			}
 	};
-	
-	template<typename T> T _add_clamp_overflow(T a, T b, bool *overflow, T T_min, T T_max, T T_zero)
-	{
-		if((a < T_zero) != (b < T_zero))
-		{
-			/* a and b have differing signs - can't overflow */
-			if(overflow != NULL)
-			{
-				*overflow = false;
-			}
-			
-			return a + b;
-		}
-		else if(a < T_zero)
-		{
-			/* a and b are negative */
-			
-			if((T_min - b) <= a)
-			{
-				/* a + b >= T_min */
-				if(overflow != NULL)
-				{
-					*overflow = false;
-				}
-				
-				return a + b;
-			}
-			else{
-				/* a + b < T_min (underflow) */
-				if(overflow != NULL)
-				{
-					*overflow = true;
-				}
-				
-				return T_min;
-			}
-		}
-		else{
-			/* a and b are positive */
-			
-			if((T_max - b) >= a)
-			{
-				/* a + b <= T_max */
-				if(overflow != NULL)
-				{
-					*overflow = false;
-				}
-				
-				return a + b;
-			}
-			else{
-				/* a + b > T_max (overflow) */
-				if(overflow != NULL)
-				{
-					*overflow = true;
-				}
-				
-				return T_max;
-			}
-		}
-	}
-	
-	/**
-	 * @brief Adds two integers together, clamping to the range of the type.
-	 *
-	 * This function adds two integer-type values together, if the result would overflow or
-	 * underflow, the result is clamped to the maximum or minimum value representable by the
-	 * type T.
-	 *
-	 * If the "overflow" parameter is non-NULL, whether or not an overflow (or underflow) was
-	 * detected is stored there.
-	*/
-	template<typename T> T add_clamp_overflow(T a, T b, bool *overflow = NULL)
-	{
-		return _add_clamp_overflow<T>(a, b, overflow, std::numeric_limits<T>::min(), std::numeric_limits<T>::max(), 0);
-	}
-	
-	/**
-	 * @brief Specialisation of add_clamp_overflow<T>() for BitOffset.
-	*/
-	template<> BitOffset add_clamp_overflow(BitOffset a, BitOffset b, bool *overflow);
-	
-	/**
-	 * @brief Multiply two integers together, clamping to the range of the type.
-	 *
-	 * This function multiplies two integer-type values together, if the result would overflow
-	 * or underflow, the result is clamped to the maximum or minimum value representable by the
-	 * type T.
-	 *
-	 * If the "overflow" parameter is non-NULL, whether or not an overflow (or underflow) was
-	 * detected is stored there.
-	*/
-	template<typename T> T multiply_clamp_overflow(T a, T b, bool *overflow = NULL)
-	{
-		constexpr T MAX = std::numeric_limits<T>::max();
-		constexpr T MIN = std::numeric_limits<T>::min();
-		
-		if(a == 0 || b == 0)
-		{
-			return 0;
-		}
-		
-		if(a < 0 && b < 0)
-		{
-			a *= -1;
-			b *= -1;
-		}
-		
-		bool did_overflow;
-		T result;
-		
-		if(a > 0 && b > 0)
-		{
-			if((MAX / a) < b)
-			{
-				result = MAX;
-				did_overflow = true;
-			}
-			else{
-				result = a * b;
-				did_overflow = false;
-			}
-		}
-		else if(a > 0)
-		{
-			if((MIN / a) > b)
-			{
-				result = MIN;
-				did_overflow = true;
-			}
-			else{
-				result = a * b;
-				did_overflow = false;
-			}
-		}
-		else{
-			if((MIN / b) > a)
-			{
-				result = MIN;
-				did_overflow = true;
-			}
-			else{
-				result = a * b;
-				did_overflow = false;
-			}
-		}
-		
-		if(overflow != NULL)
-		{
-			*overflow = did_overflow;
-		}
-		
-		return result;
-	}
 	
 	json_t *colour_to_json(const wxColour &colour);
 	wxColour colour_from_json(const json_t *json);

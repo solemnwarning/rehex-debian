@@ -1,5 +1,5 @@
 /* Reverse Engineer's Hex Editor
- * Copyright (C) 2022-2025 Daniel Collins <solemnwarning@solemnwarning.net>
+ * Copyright (C) 2022-2026 Daniel Collins <solemnwarning@solemnwarning.net>
  *
  * This program is free software; you can redistribute it and/or modify it
  * under the terms of the GNU General Public License version 2 as published by
@@ -400,10 +400,10 @@ REHex::ToolPanel::Shape REHex::DataHistogramPanel::shape() const
 	return ToolPanel::TPS_TALL;
 }
 
-void REHex::DataHistogramPanel::save_state(wxConfig *config) const
+void REHex::DataHistogramPanel::save_state(wxConfigBase *config) const
 {}
 
-void REHex::DataHistogramPanel::load_state(wxConfig *config)
+void REHex::DataHistogramPanel::load_state(wxConfigBase *config)
 {}
 
 wxSize REHex::DataHistogramPanel::DoGetBestClientSize() const
