@@ -238,7 +238,10 @@
     <ClCompile Include="..\..\src\RangeProcessor.cpp">
       <Filter>src</Filter>
     </ClCompile>
-    <ClCompile Include="..\..\src\lua-bindings\rehex_bind.cpp">
+    <ClCompile Include="..\..\src\lua-bindings\rehex_app_bind.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\lua-bindings\rehex_lib_bind.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="..\..\src\search.cpp">
@@ -505,6 +508,36 @@
     <ClCompile Include="..\..\res\bg16.c">
       <Filter>res</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\src\MathUtils.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\SettingsDialogFont.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\FileReader.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\tests\FileReader.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\tests\FourCC.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\TempDirectory.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\tests\CodeAnalyser.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\CodeAnalyser.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\disassemble.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\CodeCtrl.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\res\ascii16.h">
@@ -585,9 +618,6 @@
     <ClInclude Include="..\..\res\actual_size_dark_16.h">
       <Filter>res</Filter>
     </ClInclude>
-    <ClInclude Include="..\..\res\actual_size_light_16.h">
-      <Filter>res</Filter>
-    </ClInclude>
     <ClInclude Include="..\..\res\fit_to_screen_dark_16.h">
       <Filter>res</Filter>
     </ClInclude>
@@ -621,11 +651,11 @@
     <ClInclude Include="..\..\res\bg16.h">
       <Filter>res</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\res\actual_size_light_.h" />
   </ItemGroup>
   <ItemGroup>
-    <CustomBuild Include="..\..\src\lua-bindings\rehex_rules.lua">
-      <Filter>src</Filter>
-    </CustomBuild>
+    <CustomBuild Include="..\..\src\lua-bindings\rehex_app_rules.lua" />
+    <CustomBuild Include="..\..\src\lua-bindings\rehex_lib_rules.lua" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="..\..\res\winres.rc">

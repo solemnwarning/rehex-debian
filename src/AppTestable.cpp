@@ -17,6 +17,7 @@
 
 #include "platform.hpp"
 
+#include <numeric>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string>
@@ -31,7 +32,8 @@
 #include "mainwindow.hpp"
 #include "../res/version.h"
 
-REHex::App::App()
+REHex::App::App():
+	console(NULL)
 {
 	/* Ask wxWidgets to kindly not swallow any uncaught exceptions. */
 	wxSystemOptions::SetOption("catch-unhandled-exceptions", false);
@@ -45,37 +47,6 @@ const std::string &REHex::App::get_last_directory()
 void REHex::App::set_last_directory(const std::string &last_directory)
 {
 	this->last_directory = last_directory;
-}
-
-int REHex::App::get_font_size_adjustment() const
-{
-	return font_size_adjustment;
-}
-
-void REHex::App::set_font_size_adjustment(int font_size_adjustment)
-{
-	this->font_size_adjustment = font_size_adjustment;
-	
-	FontSizeAdjustmentEvent event(font_size_adjustment);
-	ProcessEvent(event);
-}
-
-std::string REHex::App::get_font_name() const
-{
-	return font_name;
-}
-
-void REHex::App::set_font_name(const std::string &font_name)
-{
-	wxFont test_font(wxFontInfo().FaceName(wxString(font_name)));
-	
-	if(test_font.IsFixedWidth())
-	{
-		this->font_name = font_name;
-		
-		FontSizeAdjustmentEvent event(font_size_adjustment);
-		ProcessEvent(event);
-	}
 }
 
 std::vector<std::string> REHex::App::get_plugin_directories()
@@ -150,47 +121,84 @@ std::vector<std::string> REHex::App::get_plugin_directories()
 
 void REHex::App::print_debug(const std::string &text)
 {
-	console->print(ConsoleBuffer::Level::DEBUG, text);
+	#ifndef NDEBUG
+	fprintf(stderr, "%s", text.c_str());
+	#endif
+
+	if(console != NULL)
+	{
+		console->print(ConsoleBuffer::Level::DEBUG, text);
+	}
 }
 
 void REHex::App::printf_debug(const char *fmt, ...)
 {
 	va_list argv;
+
+	#ifndef NDEBUG
 	va_start(argv, fmt);
-	
-	console->vprintf(ConsoleBuffer::Level::DEBUG, fmt, argv);
-	
+	vfprintf(stderr, fmt, argv);
 	va_end(argv);
+	#endif
+
+	if(console != NULL)
+	{
+		va_start(argv, fmt);
+		console->vprintf(ConsoleBuffer::Level::DEBUG, fmt, argv);
+		va_end(argv);
+	}
 }
 
 void REHex::App::print_info(const std::string &text)
 {
-	console->print(ConsoleBuffer::Level::INFO, text);
+	fprintf(stderr, "%s", text.c_str());
+
+	if(console != NULL)
+	{
+		console->print(ConsoleBuffer::Level::INFO, text);
+	}
 }
 
 void REHex::App::printf_info(const char *fmt, ...)
 {
 	va_list argv;
+
 	va_start(argv, fmt);
-	
-	console->vprintf(ConsoleBuffer::Level::INFO, fmt, argv);
-	
+	vfprintf(stderr, fmt, argv);
 	va_end(argv);
+	
+	if(console != NULL)
+	{
+		va_start(argv, fmt);
+		console->vprintf(ConsoleBuffer::Level::INFO, fmt, argv);
+		va_end(argv);
+	}
 }
 
 void REHex::App::print_error(const std::string &text)
 {
-	console->print(ConsoleBuffer::Level::ERROR, text);
+	fprintf(stderr, "%s", text.c_str());
+
+	if(console != NULL)
+	{
+		console->print(ConsoleBuffer::Level::ERROR, text);
+	}
 }
 
 void REHex::App::printf_error(const char *fmt, ...)
 {
 	va_list argv;
+
 	va_start(argv, fmt);
-	
-	console->vprintf(ConsoleBuffer::Level::ERROR, fmt, argv);
-	
+	vfprintf(stderr, fmt, argv);
 	va_end(argv);
+
+	if(console != NULL)
+	{
+		va_start(argv, fmt);
+		console->vprintf(ConsoleBuffer::Level::ERROR, fmt, argv);
+		va_end(argv);
+	}
 }
 
 std::multimap<REHex::App::SetupPhase, const REHex::App::SetupHookFunction*> *REHex::App::setup_hooks = NULL;
@@ -261,7 +269,7 @@ REHex::HelpController *REHex::App::get_help_controller(wxWindow *error_parent)
 		 *
 		 * The "Unblock" tickbox under the file's Properties dialog does the same thing.
 		*/
-		DeleteFile((chm_path + ":Zone.Identifier").wc_str());
+		DeleteFileW((chm_path + ":Zone.Identifier").wc_str());
 		
 		help_loaded = help_controller->Initialize(chm_path);
 		
@@ -484,7 +492,15 @@ void REHex::App::MacOpenFiles(const wxArrayString &filenames)
 	
 	for(size_t i = 0; i < n_files; ++i)
 	{
-		window->open_file(filenames[i].ToStdString());
+		wxFileName filename(filenames[i]);
+
+		if(filename.GetExt().IsSameAs("rehex-workspace", false))
+		{
+			load_workspace(filename);
+		}
+		else{
+			window->open_file(filename);
+		}
 	}
 }
 #endif
@@ -532,3 +548,89 @@ bool REHex::App::is_wayland_session()
 	return is_wayland;
 }
 #endif
+
+std::string REHex::App::get_state_directory()
+{
+#if defined(_WIN32) || defined(__APPLE__)
+	return wxStandardPaths::Get().GetUserDataDir().ToStdString();
+#else
+	const char *XDG_STATE_HOME = getenv("XDG_STATE_HOME");
+	if(XDG_STATE_HOME != NULL && strcmp(XDG_STATE_HOME, "") != 0)
+	{
+		return std::string(XDG_STATE_HOME) + "/rehex/";
+	}
+	else{
+		const char *HOME = getenv("HOME");
+		if(HOME != NULL && strcmp(HOME, "") != 0)
+		{
+			return std::string(HOME) + "/.local/state/rehex/";
+		}
+		else{
+			return "/tmp/rehex/";
+		}
+	}
+#endif
+}
+
+wxFileName REHex::App::get_auto_workspace()
+{
+	return wxFileName(get_state_directory(), "auto.rehex-workspace");
+}
+
+bool REHex::App::load_workspace(const wxFileName &filename)
+{
+	MainWindow *front_window = MainWindow::get_instances().front();
+
+	std::vector<MainWindow*> windows;
+	std::vector<std::string> missing_files;
+
+	try {
+		FileReader fr(filename.GetFullPath().mb_str().data());
+		std::tie(windows, missing_files) = MainWindow::deserialise_windows(&fr);
+	}
+	catch(const std::exception &e)
+	{
+		wxMessageBox(
+			std::string("Error loading workspace ") + filename.GetFullPath().ToStdString() + ": " + e.what(),
+			"Error", wxICON_ERROR, MainWindow::get_instances().front());
+		
+		return false;
+	}
+
+	for(auto i = windows.begin(); i != windows.end(); ++i)
+	{
+		(*i)->Show();
+	}
+
+	/* If no files were opened in the previous window, go ahead and destroy it. */
+
+	if(!(windows.empty()) && front_window->get_notebook()->GetPageCount() == 1)
+	{
+		wxWindow *page = front_window->get_notebook()->GetPage(0);
+		assert(page != NULL);
+		
+		assert(dynamic_cast<Tab*>(page) != NULL);
+		Tab *tab = (Tab*)(page);
+		
+		if(!(tab->doc->is_dirty()) && !(tab->doc->get_filename().IsOk()))
+		{
+			front_window->Destroy();
+			front_window = NULL;
+		}
+	}
+
+	if(!(missing_files.empty()))
+	{
+		std::string message = std::accumulate<std::vector<std::string>::iterator, std::string>(
+			missing_files.begin(), missing_files.end(),
+			"Unable to re-open the following files:\n",
+			[](const std::string &a, const std::string &b)
+			{
+				return a + "\n" + b;
+			});
+
+		wxMessageBox(message, "Error", wxICON_ERROR, (windows.empty() ? front_window : windows.back()));
+	}
+
+	return true;
+}
